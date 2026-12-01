@@ -128,7 +128,9 @@ async function ready(next){if(!session?.access_token)return login(next);try{cons
   fashion: ['Fashion design', ['Custom clothing','Alterations','Bridal or occasion wear','Other']],
   events: ['Event planning & decor', ['Event planning','Event decor','Funeral arrangements','Other']],
   movers: ['Movers', ['House move','Office move','Packing and unpacking','Other']],
-  handyman: ['Handyman services', ['Furniture assembly','Mounting and installation','Minor repairs','Other']]
+  handyman: ['Handyman services', ['Furniture assembly','Mounting and installation','Minor repairs','Other']],
+  carpentry: ['Carpentry', ['Custom furniture','Doors and frames','Cabinetry and shelving','Woodwork repairs','Other']],
+  masonry: ['Masonry', ['Blockwork and bricklaying','Plastering and rendering','Wall repairs','Other']]
 };
 const categoryLabel = slug => Object.hasOwn(serviceCatalogue, slug) ? serviceCatalogue[slug][0] : slug;
 const opts = Object.entries(serviceCatalogue).map(([slug,[label]]) =>
@@ -140,6 +142,7 @@ for (const [index,[slug,[label]]] of Object.entries(serviceCatalogue).entries())
   const tile = document.createElement('button');
   tile.type = 'button';
   tile.className = 'tile';
+  tile.dataset.category = slug;
   const photo = document.createElement('span');
   photo.className = 'tile-photo';
   photo.setAttribute('aria-hidden','true');

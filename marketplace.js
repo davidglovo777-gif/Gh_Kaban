@@ -82,7 +82,7 @@ function emailLogin(next, signInOnly = false) {
   form('<h2>Welcome to FixAm</h2>'+(signInOnly ? '<input type="hidden" id="authMode" name="mode" value="login"><button type="button" id="useSms">Use phone number</button>' :
     '<label for="authMode">Action</label><select id="authMode" name="mode"><option value="login">Sign in</option><option value="signup">Create account</option></select>')+
     '<label for="authEmail">Email</label><input id="authEmail" name="email" type="email" autocomplete="email" required>'+
-    '<label for="authPassword">Password</label><input id="authPassword" name="password" type="password" minlength="8" required><button type="button" id="forgotPassword">Forgot password?</button>'+
+    '<label for="authPassword">Password</label><input id="authPassword" name="password" type="password" minlength="8" required><button type="button" id="forgotPassword">Forgot password?</button><button type="button" onclick="openHelpFromModal()">Help &amp; Support</button>'+
     '<div id="registrationPhoneField" hidden><label for="authPhone">Phone number</label>'+
     '<input id="authPhone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="024 123 4567 or +233 24 123 4567" disabled></div>',
     async data => {
@@ -480,7 +480,7 @@ async function board({requestPosted = false} = {}) {
           ${roles.verification_admin ? `<section class="dash-card">
             <h2>Identity verification</h2>
             <p>Review customer and provider applications.</p>
-            <button type="button" class="dash-secondary" onclick="adminReview()">Review portal</button>
+            <button type="button" class="dash-secondary" onclick="adminReview()">Review portal</button> <button type="button" class="dash-secondary" onclick="supportTickets(true)">Support inbox</button>
           </section>` : ''}
           ${roles.safety_admin ? `<section class="dash-card">
             <h2>Trust &amp; Safety</h2>
@@ -718,6 +718,7 @@ async function taskDetail(id) {
       html += ' <button id="taskProfessionals">Find professionals for this task</button>';
     }
     if (job.safety_hold) html += '<p class="notice">This request is paused. You can still report a problem.</p>';
+    if (assignment || owner) html += ` <button onclick="newSupportTicket('${id}')">Get help with this request</button>`;
     if (assignment || !owner) html += ` <button onclick="reportSafety('${id}')">Report a problem</button>`;
     if (assignment) {
       if (!owner && assignment.customer_identity_verified) html += '<p><strong>Verified customer</strong></p>';

@@ -1,0 +1,48 @@
+.dashboard {
+  --ink: #123b32;
+  --muted: #46615a;
+  --line: #dce7df;
+  min-height: 100vh;
+  background: #f3f7f3;
+}
+.dash-wrap { width: min(1184px, 100%); margin-inline: auto; padding-inline: clamp(16px, 4vw, 40px); }
+.dash-bar { background: white; border-bottom: 1px solid var(--line); }
+.dash-top, .dash-actions, .dash-card-heading { display: flex; align-items: center; gap: 10px; }
+.dash-top, .dash-card-heading { justify-content: space-between; }
+.dash-top { min-height: 68px; }
+.dash-actions { flex-wrap: wrap; }
+.dashboard button, .dash-account summary { font-size: 14px; padding: 10px 14px; }
+.dashboard .dash-brand { display: inline-flex; align-items: center; gap: 10px; padding: 0; background: transparent; font-size: 23px; font-weight: 800; }
+.dash-brand img { border-radius: 10px; }
+.dashboard .dash-quiet { background: transparent; color: var(--ink); }
+.dashboard .dash-quiet:hover, .dash-menu button:hover { background: #e9f2eb; }
+.dash-account { position: relative; }
+.dash-account summary { cursor: pointer; border: 1px solid var(--line); border-radius: 10px; font-weight: 700; }
+.dash-account summary:focus-visible { outline: 3px solid #26755f; outline-offset: 3px; }
+.dash-menu { position: absolute; right: 0; top: calc(100% + 8px); width: 208px; z-index: 2; padding: 6px; background: white; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px #123b3220; }
+.dash-menu button { width: 100%; text-align: left; background: white; }
+.dash-main { max-width: 1184px; padding-block: clamp(20px, 4vw, 44px); }
+.dash-welcome { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px; background: #123b32; color: white; border-radius: 20px; padding: clamp(22px, 4vw, 42px); }
+.dash-welcome h1 { font-size: clamp(27px, 4vw, 48px); line-height: 1.1; letter-spacing: -.035em; margin: 0; overflow-wrap: anywhere; }
+.dash-welcome p { color: #d8e8de; margin: 9px 0 0; }
+.dashboard .dash-primary { background: #f3b43f; }
+.dashboard .dash-primary:hover { background: #ffd06c; }
+.dash-cards { display: grid; grid-template-columns: repeat(2,minmax(0, 1fr)); gap: 16px; margin-block: 16px; }
+.dash-card { background: white; border: 1px solid var(--line); border-radius: 16px; padding: clamp(16px, 2.5vw, 25px); }
+.dash-card h2 { margin: 0; font-size: 19px; letter-spacing: -.015em; }
+.dash-card p { color: var(--muted); margin: 9px 0 16px; }
+.dash-status { border-radius: 20px; background: #e9f2eb; color: var(--ink); padding: 5px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.dashboard .dash-secondary { background: #edf4ed; color: var(--ink); border: 1px solid #d6e6d9; }
+.dashboard .dash-secondary:hover { background: #dcece0; }
+.dash-filters { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+.dash-filters label, #jobCount { color: var(--muted); font-size: 13px; font-weight: 650; }
+.dash-job { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 13px 0; }
+.dash-job div { min-width: 0; overflow-wrap: anywhere; }
+.dash-job h3 { margin: 0; font-size: 16px; }
+.dash-job p { margin: 4px 0 0; font-size: 14px; }
+.dash-job button { flex: none; }
+.dash-card .dash-empty { margin: 0; padding: 18px; border-radius: 10px; background: #f3f7f3; }
+@media (max-width: 680px) {
+  .dash-cards, .dash-filters { grid-template-columns: 1fr; }
+  .dash-filters { gap: 4px; }
+}

@@ -1,4 +1,4 @@
-const API='https://osopgsqmlhwujatflogv.supabase.co',KEY='sb_publishable_dTYMxBXizdTMOaYp5u79Yw_VkYEDZgN';let session=null;try{session=JSON.parse(sessionStorage.getItem('fixam.session')||'null')}catch{}function saveSession(s){session=s;try{if(s)sessionStorage.setItem('fixam.session',JSON.stringify(s));else sessionStorage.removeItem('fixam.session')}catch{}}async function signOut(){try{if(session)await req('/auth/v1/logout','POST')}catch{}finally{saveSession(null);modal.close()}}const modal=document.getElementById('modal'),content=document.getElementById('content');const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let sessionRefresh;
+const API='https://osopgsqmlhwujatflogv.supabase.co',KEY='sb_publishable_dTYMxBXizdTMOaYp5u79Yw_VkYEDZgN';let session=null;try{session=JSON.parse(sessionStorage.getItem('fixam.session')||'null')}catch{}function saveSession(s){session=s;try{if(s)sessionStorage.setItem('fixam.session',JSON.stringify(s));else sessionStorage.removeItem('fixam.session')}catch{}}async function signOut(){try{if(session)await req('/auth/v1/logout','POST')}catch{}finally{saveSession(null);showHome()}}const modal=document.getElementById('modal'),content=document.getElementById('content');const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let sessionRefresh;
 async function refreshSession() {
   if (!session?.expires_at || session.expires_at > Date.now()/1000+60) return;
   if (!sessionRefresh) {
@@ -96,9 +96,136 @@ async function customerVerification() {
   } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
 }
 
-async function board(){try{const jobs=await req('/rest/v1/jobs?order=created_at.desc&limit=100');const own=await req('/rest/v1/assignments?worker_id=eq.'+session.user.id);const assigned=new Set(own.map(a=>a.job_id));const professional=await req('/rest/v1/professionals?user_id=eq.'+session.user.id);show('<h2>FixAm dashboard</h2><section class="job"><h3>I need a service</h3><p>Find local professionals, request quotes and manage your own jobs.</p><button onclick="post()">Request a service</button> <button onclick="directory()">Browse professionals</button> <button onclick="customerVerification()">Customer verification</button></section><section class="job"><h3>I offer services</h3><p>'+(!professional.length?'Create a professional profile to start onboarding.':professional[0].verified?'Your professional profile is approved. Browse available work.':'Your professional profile requires approval before you can submit quotations.')+'</p><button onclick="pro()">'+(professional.length?'Edit professional profile':'Become a professional')+'</button> <button onclick="verification()">Verification status</button></section><div class="actions"><button onclick="post()">Post task</button><button onclick="pro()">Offer services / professional profile</button><button onclick="verification()">Professional verification</button><button onclick="adminReview()">Review portal</button><button onclick="portfolio()">My portfolio</button><button onclick="directory()">Find professionals</button><button onclick="signOut()">Sign out</button></div><label>Search title or city</label><input id="searchJobs" placeholder="e.g. Accra"><label>Category</label><select id="filterCategory"><option value="">All categories</option>'+opts+'</select><label>View</label><select id="filterScope"><option value="all">All accessible tasks</option><option value="mine">My posted tasks</option><option value="assigned">My assigned work</option><option value="open">Open tasks</option>'+(professional[0]?.service_region?'<option value="coverage">Open tasks in my service area</option>':'')+'</select><div id="jobResults"></div>');const render=()=>{const q=document.getElementById('searchJobs').value.toLowerCase().trim(),cat=document.getElementById('filterCategory').value,scope=document.getElementById('filterScope').value;const rows=jobs.filter(j=>(!cat||j.category===cat)&&(!q||(j.title+' '+j.city).toLowerCase().includes(q))&&(scope==='all'||scope==='mine'&&j.customer_id===session.user.id||scope==='assigned'&&assigned.has(j.id)||scope==='open'&&j.status==='open'||scope==='coverage'&&j.status==='open'&&
-  j.customer_id!==session.user.id&&j.category===professional[0].category&&jobLocation(j).region&&
-  coversLocation(professional[0],jobLocation(j).region,jobLocation(j).town)));document.getElementById('jobResults').innerHTML=rows.map(j=>'<div class="job"><strong>'+esc(j.title)+'</strong><p>'+esc(j.city)+' · GHS '+esc(j.budget)+' · '+esc(j.status)+'</p><p>'+esc(j.description).replace(/\n/g,'<br>')+'</p><button onclick="taskDetail(\''+esc(j.id)+'\')">View task</button></div>').join('')||'<p>No matching tasks.</p>'};for(const id of ['searchJobs','filterCategory','filterScope'])document.getElementById(id).oninput=render;render()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Retry</button>')}}
+const dashboard = document.getElementById('dashboard');
+const landing = document.getElementById('landing');
+
+function showHome() {
+  modal.close();
+  dashboard.hidden = true;
+  dashboard.replaceChildren();
+  landing.hidden = false;
+  window.scrollTo(0, 0);
+}
+
+async function board() {
+  try {
+    const userId = session.user.id;
+    const [jobs, assignments, professional, profiles] = await Promise.all([
+      req('/rest/v1/jobs?order=created_at.desc&limit=100'),
+      req('/rest/v1/assignments?worker_id=eq.'+userId),
+      myProfessional(),
+      req('/rest/v1/profiles?id=eq.'+userId+'&select=display_name')
+    ]);
+    if (session?.user.id !== userId) return;
+    const assigned = new Set(assignments.map(assignment => assignment.job_id));
+    const firstName = profiles[0]?.display_name?.trim().split(/\s+/)[0];
+    const status = professional?.verified ? 'Approved' : professional ? 'Approval required' : 'Profile setup';
+    const progress = professional?.verified ? 'You can send quotes for open jobs.'
+      : professional ? 'Check your application and submit any required documents.'
+      : 'Add your skills and service area to get started.';
+    const returning = !dashboard.hidden;
+    const filterIds = ['searchJobs','filterCategory','filterScope'];
+    const filterValues = filterIds.map(id => document.getElementById(id)?.value);
+    dashboard.innerHTML = `
+      <div class="dash-bar">
+        <div class="dash-wrap dash-top">
+          <div class="dash-brand">
+            <img src="logo.svg" width="38" height="38" alt=""> FixAm
+          </div>
+          <div class="dash-actions">
+            <button type="button" onclick="showHome()" class="dash-quiet">Home</button>
+            <details class="dash-account">
+              <summary>Account</summary>
+              <div class="dash-menu">
+                <button type="button" onclick="customerVerification()">Customer verification</button>
+                <button type="button" onclick="adminReview()">Review portal</button>
+                <button type="button" onclick="signOut()">Sign out</button>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+      <main class="dash-wrap dash-main" aria-label="FixAm dashboard">
+        <section class="dash-welcome">
+          <div><h1 id="dashHeading" tabindex="-1">${firstName ? 'Welcome, '+esc(firstName) : 'Welcome to FixAm'}</h1>
+          <p>Find local help or manage the services you offer.</p></div>
+          <button type="button" class="dash-primary" onclick="post()">Request a service</button>
+        </section>
+        <div class="dash-cards">
+          <section class="dash-card">
+            <h2>Find a professional</h2>
+            <p>Browse approved providers and filter by service, region and town.</p>
+            <div class="dash-actions">
+              <button type="button" class="dash-secondary" onclick="directory()">Browse professionals</button>
+            </div>
+          </section>
+          <section class="dash-card">
+            <div class="dash-card-heading"><h2>Offer services</h2><span class="dash-status">${status}</span></div>
+            <p>${progress}</p>
+            <div class="dash-actions">
+              <button type="button" class="dash-secondary" onclick="pro()">${professional ? 'Edit profile' : 'Become a professional'}</button>
+              ${professional ? '<button type="button" class="dash-quiet" onclick="verification()">Professional verification</button><button type="button" class="dash-quiet" onclick="portfolio()">Portfolio</button>' : ''}
+            </div>
+          </section>
+        </div>
+        <section class="dash-card dash-jobs" aria-labelledby="jobHeading">
+          <div class="dash-card-heading"><h2 id="jobHeading">Jobs</h2><span id="jobCount" role="status"></span></div>
+          <div class="dash-filters">
+            <div><label for="searchJobs">Search jobs</label><input id="searchJobs" placeholder="Job title or town"></div>
+            <div><label for="filterCategory">Category</label><select id="filterCategory"><option value="">All categories</option>${opts}</select></div>
+            <div><label for="filterScope">View</label><select id="filterScope">
+              <option value="all">All accessible jobs</option><option value="mine">My requests</option>
+              <option value="assigned">My assigned work</option><option value="open">Open jobs</option>
+              ${professional?.service_region ? '<option value="coverage">Open jobs in my service area</option>' : ''}
+            </select></div>
+          </div>
+          <div id="jobResults"></div>
+        </section>
+      </main>`;
+    function renderJobs() {
+      const search = document.getElementById('searchJobs').value.toLowerCase().trim();
+      const category = document.getElementById('filterCategory').value;
+      const view = document.getElementById('filterScope').value;
+      const inView = {
+        all: () => true,
+        mine: job => job.customer_id === userId,
+        assigned: job => assigned.has(job.id),
+        open: job => job.status === 'open',
+        coverage: job => {
+          const {region,town} = jobLocation(job);
+          return professional && job.status === 'open' && job.customer_id !== userId
+            && job.category === professional.category && coversLocation(professional,region,town);
+        }
+      };
+      const rows = jobs.filter(job => (!category || job.category === category)
+        && (!search || (job.title+' '+job.city).toLowerCase().includes(search)) && inView[view](job));
+      document.getElementById('jobCount').textContent = rows.length+' '+(rows.length === 1 ? 'job' : 'jobs');
+      document.getElementById('jobResults').innerHTML = rows.map(job => `
+        <article class="dash-job">
+          <div><h3>${esc(job.title)}</h3><p>${esc(job.city)} · GHS ${esc(job.budget ?? '—')} · ${esc(job.status)}</p></div>
+          <button type="button" class="dash-secondary" data-job-id="${esc(job.id)}">View job</button>
+        </article>`).join('') || '<p class="dash-empty">No jobs match these filters.</p>';
+    }
+    for (const [index, id] of filterIds.entries()) {
+      const field = document.getElementById(id);
+      const value = filterValues[index];
+      if (value !== undefined && (!field.options || [...field.options].some(option => option.value === value))) field.value = value;
+      field.oninput = renderJobs;
+    }
+    document.getElementById('jobResults').onclick = event => {
+      const button = event.target.closest('[data-job-id]');
+      if (button) taskDetail(button.dataset.jobId);
+    };
+    renderJobs();
+    if (modal.open) modal.close();
+    landing.hidden = true;
+    dashboard.hidden = false;
+    if (!returning) window.scrollTo(0, 0);
+    document.getElementById('dashHeading').focus({preventScroll:true});
+  } catch (e) {
+    show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Retry</button>');
+  }
+}
 const evidenceBucket = '/storage/v1/object';
 const evidenceFolder = request => request.worker_id+'/'+request.id;
 const evidenceTypes = profile => profile.provider_type === 'company'

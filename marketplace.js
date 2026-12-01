@@ -18,9 +18,69 @@ async function req(path,method='GET',body){if(!path.startsWith('/auth/'))await r
   throw Error('Enter a phone number in Ghana format (024 123 4567) or with its international country code.');
 }
 
-function login(next = board) {
-  form('<h2>Welcome to FixAm</h2><label for="authMode">Action</label>'+
-    '<select id="authMode" name="mode"><option value="login">Sign in</option><option value="signup">Create account</option></select>'+
+async function login(next = board) {
+  show('<p id="authLoading" role="status">Loading sign-in options…</p>');
+  const loading = document.getElementById('authLoading');
+  const settings = await req('/auth/v1/settings').catch(()=>null);
+  if (!loading.isConnected || !modal.open) return;
+  if (settings?.external?.phone) phoneLogin(next);
+  else emailLogin(next);
+}
+
+function phoneLogin(next) {
+  form('<h2>Welcome to FixAm</h2><label for="smsMode">Action</label>'+
+    '<select id="smsMode" name="mode"><option value="signup">Create account</option><option value="login">Sign in</option></select>'+
+    '<label for="smsPhone">Phone number</label><input id="smsPhone" name="phone" type="tel" autocomplete="tel" maxlength="25" required placeholder="024 123 4567">'+
+    '<div id="smsEmailField"><label for="smsEmail">Contact email (optional)</label><input id="smsEmail" name="email" type="email" autocomplete="email"></div>'+
+    '<button type="button" id="useEmail">Sign in with email instead</button>', async data => {
+      const phone = registrationPhone(data.phone);
+      const signup = data.mode === 'signup';
+      const email = data.email?.trim();
+      const request = {phone,channel:'sms',create_user:signup};
+      if (signup && email) request.data = {contact_email:email};
+      await req('/auth/v1/otp','POST',request);
+      enterSmsCode(next,request);
+    });
+  document.getElementById('smsMode').onchange = event => {
+    const signup = event.target.value === 'signup';
+    document.getElementById('smsEmailField').hidden = !signup;
+    document.getElementById('smsEmail').disabled = !signup;
+  };
+  document.getElementById('useEmail').onclick = () => emailLogin(next,true);
+}
+
+function enterSmsCode(next, request) {
+  form('<h2>Enter your confirmation code</h2><p>We sent an SMS to '+esc(request.phone)+'.</p>'+
+    '<label for="smsCode">Code</label><input id="smsCode" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>'+
+    '<button type="button" id="changePhone">Change number</button> '+
+    '<button type="button" id="resendSms" disabled>Resend code</button>', async data => {
+      const verified = await req('/auth/v1/verify','POST',{type:'sms',phone:request.phone,token:data.code});
+      if (!verified?.access_token) throw Error('The code did not sign you in. Please try again.');
+      saveSession(verified);
+      await ready(next);
+    });
+  const resend = document.getElementById('resendSms');
+  const allowResend = () => setTimeout(()=>{resend.disabled = false},60000);
+  allowResend();
+  resend.onclick = async () => {
+    resend.disabled = true;
+    const error = document.getElementById('error');
+    error.textContent = '';
+    try {
+      await req('/auth/v1/otp','POST',request);
+      if (resend.isConnected) error.textContent = 'A new code was sent.';
+      allowResend();
+    } catch (e) {
+      if (resend.isConnected) error.textContent = e.message;
+      resend.disabled = false;
+    }
+  };
+  document.getElementById('changePhone').onclick = () => phoneLogin(next);
+}
+
+function emailLogin(next, signInOnly = false) {
+  form('<h2>Welcome to FixAm</h2>'+(signInOnly ? '<input type="hidden" id="authMode" name="mode" value="login"><button type="button" id="useSms">Use phone number</button>' :
+    '<label for="authMode">Action</label><select id="authMode" name="mode"><option value="login">Sign in</option><option value="signup">Create account</option></select>')+
     '<label for="authEmail">Email</label><input id="authEmail" name="email" type="email" autocomplete="email" required>'+
     '<label for="authPassword">Password</label><input id="authPassword" name="password" type="password" minlength="8" required>'+
     '<div id="registrationPhoneField" hidden><label for="authPhone">Phone number</label>'+
@@ -49,6 +109,7 @@ function login(next = board) {
     password.autocomplete = signup ? 'new-password' : 'current-password';
   };
   mode.onchange = updateMode;
+  if (signInOnly) document.getElementById('useSms').onclick = () => phoneLogin(next);
   updateMode();
 }
 async function ready(next){if(!session?.access_token)return login(next);try{const p=await req('/rest/v1/profiles?id=eq.'+session.user.id);if(!p.length)return form('<h2>Complete profile</h2><label>Name</label><input name="display_name" required><label>City</label><input name="city" maxlength="100" required>',async d=>{await req('/rest/v1/profiles','POST',{...d,id:session.user.id});await next()});await next()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="saveSession(null);login()">Sign in again</button>')}}const serviceCatalogue = {
@@ -161,10 +222,11 @@ async function customerVerification() {
   try {
     await refreshSession();
     const user = await req('/auth/v1/user');
-    show('<h2>Customer verification</h2><p>Email: '+esc(user.email)+'</p><p>'+
-      (user.email_confirmed_at ? 'Email confirmed.' : 'Email confirmation pending. Follow the link in your confirmation email.')+
-      '</p><p>This is the account check for requesting services as a customer.</p>'+
-      '<button onclick="ready(board)">Dashboard</button>');
+    const phone = user.phone ? '<p>Phone: '+esc(user.phone.startsWith('+') ? user.phone : '+'+user.phone)+
+      (user.phone_confirmed_at ? ' · Confirmed' : ' · Confirmation pending')+'</p>' : '';
+    const email = user.email ? '<p>Email: '+esc(user.email)+
+      (user.email_confirmed_at ? ' · Confirmed' : ' · Confirmation pending')+'</p>' : '';
+    show('<h2>Customer verification</h2>'+phone+email+'<button onclick="ready(board)">Dashboard</button>');
   } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
 }
 
@@ -363,7 +425,7 @@ async function verification() {
     }
     form('<h2>Professional verification</h2>'+
       (request?.status==='declined'?'<p>Declined. '+esc(request.decision_note)+'</p>':'<p>Review has not been requested.</p>')+
-      '<p>Confirm your account email, then start a review request. You will be asked for '+Object.values(evidenceTypes(profile)).map(esc).join(' and ')+'.</p>'+back,
+      '<p>Verify your phone number or email, then start a review request. You will be asked for '+Object.values(evidenceTypes(profile)).map(esc).join(' and ')+'.</p>'+back,
       async ()=>{
         try {
           await req('/rest/v1/verification_requests','POST',{worker_id:session.user.id});

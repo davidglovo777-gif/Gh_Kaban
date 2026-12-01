@@ -10,7 +10,7 @@ async function refreshSession() {
   }
   await sessionRefresh;
 }
-async function req(path,method='GET',body){if(!path.startsWith('/auth/'))await refreshSession();const r=await fetch(API+path,{method,headers:{apikey:KEY,...(session?.access_token?{Authorization:'Bearer '+session.access_token}:{}),'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});const raw=await r.text();const d=raw?JSON.parse(raw):null;if(!r.ok)throw Error(d?.message||d?.msg||d?.error_description||'Request failed');return d}function show(html){content.innerHTML=html;if(!modal.open)modal.showModal()}function form(html,fn){show('<form>'+html+'<button>Continue</button></form><p role="alert" id="error"></p>');content.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button:last-of-type');b.disabled=true;try{await fn(Object.fromEntries(new FormData(e.target)))}catch(err){const el=document.getElementById('error');if(el)el.textContent=err.message}finally{b.disabled=false}}}function registrationPhone(value) {
+async function req(path,method='GET',body,overrideToken){if(!path.startsWith('/auth/'))await refreshSession();const accessToken=overrideToken===undefined?session?.access_token:overrideToken;const r=await fetch(API+path,{method,headers:{apikey:KEY,...(accessToken?{Authorization:'Bearer '+accessToken}:{}),'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});const raw=await r.text();const d=raw?JSON.parse(raw):null;if(!r.ok)throw Object.assign(Error(d?.message||d?.msg||d?.error_description||'Request failed'),{status:r.status,code:d?.error_code||d?.code});return d}function show(html){content.innerHTML=html;if(!modal.open)modal.showModal()}function form(html,fn){show('<form>'+html+'<button>Continue</button></form><p role="alert" id="error"></p>');content.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button:last-of-type');b.disabled=true;try{await fn(Object.fromEntries(new FormData(e.target)))}catch(err){const el=document.getElementById('error');if(el)el.textContent=err.message}finally{b.disabled=false}}}function registrationPhone(value) {
   const number = value.trim().replace(/[\s().-]/g, '');
   if (/^0[235]\d{8}$/.test(number)) return '+233'+number.slice(1);
   if (/^\+233[235]\d{8}$/.test(number)) return number;
@@ -82,7 +82,7 @@ function emailLogin(next, signInOnly = false) {
   form('<h2>Welcome to FixAm</h2>'+(signInOnly ? '<input type="hidden" id="authMode" name="mode" value="login"><button type="button" id="useSms">Use phone number</button>' :
     '<label for="authMode">Action</label><select id="authMode" name="mode"><option value="login">Sign in</option><option value="signup">Create account</option></select>')+
     '<label for="authEmail">Email</label><input id="authEmail" name="email" type="email" autocomplete="email" required>'+
-    '<label for="authPassword">Password</label><input id="authPassword" name="password" type="password" minlength="8" required>'+
+    '<label for="authPassword">Password</label><input id="authPassword" name="password" type="password" minlength="8" required><button type="button" id="forgotPassword">Forgot password?</button>'+
     '<div id="registrationPhoneField" hidden><label for="authPhone">Phone number</label>'+
     '<input id="authPhone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="024 123 4567 or +233 24 123 4567" disabled></div>',
     async data => {
@@ -107,11 +107,81 @@ function emailLogin(next, signInOnly = false) {
     phone.disabled = !signup;
     phone.required = signup;
     password.autocomplete = signup ? 'new-password' : 'current-password';
+    document.getElementById('forgotPassword').hidden = signup;
   };
   mode.onchange = updateMode;
+  document.getElementById('forgotPassword').onclick = () => requestPasswordReset(next,document.getElementById('authEmail').value);
   if (signInOnly) document.getElementById('useSms').onclick = () => phoneLogin(next);
   updateMode();
 }
+function requestPasswordReset(next = board, email = '') {
+  form('<h2>Reset your password</h2>'+
+    '<label for="resetEmail">Email address</label><input id="resetEmail" name="email" type="email" autocomplete="email" required value="'+esc(email)+'">'+
+    '<button type="button" id="resetSignIn">Back to sign in</button>',async data=>{
+      try {
+        await req('/auth/v1/recover','POST',{email:data.email.trim()},null);
+      } catch (error) {
+        if (error.code !== 'user_not_found') {
+          throw Error(error.status === 429 ? 'Please wait a few minutes before requesting another link.'
+            : 'FixAm could not send a reset link right now. Please try again later.');
+        }
+      }
+      show('<h2>Check your email</h2><p>If there’s a FixAm account for this address, you’ll receive a password reset link.</p>'+
+        '<button type="button" id="resetSignIn">Back to sign in</button>');
+      document.getElementById('resetSignIn').onclick = () => login(next);
+    });
+  document.getElementById('resetSignIn').onclick = () => login(next);
+  content.querySelector('button:last-of-type').textContent = 'Send reset link';
+}
+
+function invalidRecoveryLink() {
+  show('<h2>Email link unavailable</h2><p>This link is invalid or has expired.</p>'+
+    '<button type="button" onclick="requestPasswordReset()">Request password reset</button> '+
+    '<button type="button" onclick="login()">Sign in</button>');
+}
+
+async function handlePasswordRecovery() {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const recovery = params.get('type') === 'recovery';
+  const authError = params.has('error') && params.has('error_code');
+  if (!recovery && !authError) return;
+  const recoveryToken = params.get('access_token');
+  // Remove authentication data from the address bar before displaying any UI.
+  history.replaceState(history.state,'',location.pathname+location.search);
+  if (authError || !recoveryToken) return invalidRecoveryLink();
+
+  show('<p id="recoveryLoading" role="status">Checking reset link…</p>');
+  const loading = document.getElementById('recoveryLoading');
+  let user;
+  try { user = await req('/auth/v1/user','GET',undefined,recoveryToken); }
+  catch {
+    if (loading.isConnected && modal.open) invalidRecoveryLink();
+    return;
+  }
+  if (!loading.isConnected || !modal.open) return;
+  form('<h2>Set a new password</h2><p>Resetting password for '+esc(user.email)+'.</p>'+
+    '<label for="newPassword">New password</label><input id="newPassword" name="password" type="password" autocomplete="new-password" minlength="8" required>'+
+    '<label for="confirmPassword">Confirm new password</label><input id="confirmPassword" name="confirm_password" type="password" autocomplete="new-password" minlength="8" required>',
+    async data=>{
+      if (data.password.length < 8) throw Error('Use at least eight characters.');
+      if (data.password !== data.confirm_password) throw Error('Passwords do not match.');
+      try {
+        await req('/auth/v1/user','PUT',{password:data.password},recoveryToken);
+      } catch (error) {
+        if (error.status === 401 || error.status === 403 && ['session_not_found','bad_jwt'].includes(error.code)) {
+          invalidRecoveryLink();
+          return;
+        }
+        throw error;
+      }
+      saveSession(null);
+      show('<h2>Password updated</h2><p>Sign in with your new password.</p><button type="button" onclick="login()">Sign in</button>');
+      // End the recovery session without delaying the success message.
+      void req('/auth/v1/logout?scope=local','POST',undefined,recoveryToken).catch(()=>{});
+    });
+  content.querySelector('button:last-of-type').textContent = 'Save new password';
+}
+
 async function ready(next){if(!session?.access_token)return login(next);try{const p=await req('/rest/v1/profiles?id=eq.'+session.user.id);if(!p.length)return form('<h2>Complete profile</h2><label>Name</label><input name="display_name" required><label>City</label><input name="city" maxlength="100" required>',async d=>{await req('/rest/v1/profiles','POST',{...d,id:session.user.id});await next()});await next()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="saveSession(null);login()">Sign in again</button>')}}const serviceCatalogue = {
   plumbing: ['Plumbing', ['Leak or blockage','Installation','Water supply','Other']],
   electrical: ['Electrical', ['Power fault','Wiring','Lighting installation','Other']],
@@ -857,3 +927,5 @@ async function callInviteTest(job){
  if(incoming){status.append('Incoming test invitation. No audio will be connected. ');for(const kind of ['accept','decline'])add(kind,async()=>{await send(incoming.call_id,kind);status.textContent='Test invitation '+kind+' recorded.'})}
  else{const own=rows.find(r=>r.kind==='invite'&&r.sender_id===user);if(own){const response=rows.find(r=>r.call_id===own.call_id&&r.sender_id!==user&&['accept','decline'].includes(r.kind));status.append(response?'Test response: '+response.kind:'Test invitation awaiting response.');}else add('Send test invitation',async()=>{await send(crypto.randomUUID(),'invite');status.textContent='Test invitation sent. Refresh to check response.'})}
 }
+
+void handlePasswordRecovery();

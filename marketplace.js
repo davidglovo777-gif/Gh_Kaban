@@ -23,7 +23,7 @@ async function callPreview(id){
  const rows=await req('/rest/v1/assignments?job_id=eq.'+encodeURIComponent(id));
  if(!rows.length)throw Error('Calling is restricted to assigned job participants.');
  show('<h2>FixAm voice calling — device test</h2><p>Test your microphone before calling becomes available. This test does not contact the other participant or record audio.</p><button id="micTest">Test microphone</button><p id="micStatus" role="status"></p><button id="inviteCheck">Check test invitations</button><div id="inviteStatus" role="status"></div><button id="callBack">Back to messages</button>');
- document.getElementById('callBack').onclick=()=>chatTask(id);document.getElementById('inviteCheck').onclick=()=>callInviteTest(id).catch(e=>{const el=document.getElementById('inviteStatus');if(el)el.textContent=e.message});
+ document.getElementById('callBack').onclick=()=>chatTask(id);const invitePanel=document.getElementById('inviteStatus');let checking=false;const refreshInvites=async()=>{if(checking||!invitePanel.isConnected||!modal.open||!session)return;checking=true;try{await callInviteTest(id)}catch(e){if(invitePanel.isConnected)invitePanel.textContent=e.message}finally{checking=false}};document.getElementById('inviteCheck').onclick=refreshInvites;const inviteTimer=setInterval(()=>{if(!invitePanel.isConnected||!modal.open||!session){clearInterval(inviteTimer);return}if(!document.hidden)refreshInvites()},5000);refreshInvites();
  document.getElementById('micTest').onclick=async()=>{
  const status=document.getElementById('micStatus');
  let stream;

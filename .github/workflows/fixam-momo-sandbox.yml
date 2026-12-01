@@ -1,0 +1,78 @@
+name: FixAm MoMo sandbox
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fixam-momo-sandbox
+  cancel-in-progress: false
+
+jobs:
+  test-payment:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run and verify a GHS 5 test charge
+        env:
+          FIXAM_PAYSTACK_TEST_SECRET: ${{ secrets.FIXAM_PAYSTACK_TEST_SECRET }}
+        run: |
+          node --input-type=module <<'JS'
+          import { randomUUID } from 'node:crypto';
+          import { setTimeout } from 'node:timers/promises';
+
+          const secret = process.env.FIXAM_PAYSTACK_TEST_SECRET || '';
+          if (!/^sk_test_[A-Za-z0-9]+$/.test(secret)) {
+            console.error('Configure FIXAM_PAYSTACK_TEST_SECRET with a Paystack test key.');
+            process.exit(1);
+          }
+
+          const reference = 'fixam-test-' + randomUUID();
+          const amount = 500;
+          async function request(path, body) {
+            const response = await fetch('https://api.paystack.co' + path, {
+              method: body ? 'POST' : 'GET',
+              headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
+              ...(body ? { body: JSON.stringify(body) } : {}),
+              signal: AbortSignal.timeout(10000),
+              redirect: 'error'
+            });
+            if (!response.ok) throw new Error('Paystack API returned HTTP ' + response.status + '.');
+            const result = await response.json();
+            if (result?.status !== true || !result.data) throw new Error('Paystack did not accept the sandbox request.');
+            return result.data;
+          }
+
+          try {
+            const charge = await request('/charge', {
+              reference,
+              email: 'sandbox@fixam.example',
+              amount,
+              currency: 'GHS',
+              mobile_money: { phone: '0551234987', provider: 'mtn' }
+            });
+            if (charge.reference !== reference || charge.domain !== 'test') {
+              throw new Error('Unexpected sandbox charge response.');
+            }
+            for (let attempt = 0; attempt < 16; attempt++) {
+              if (attempt > 0) await setTimeout(10000);
+              const payment = await request('/transaction/verify/' + reference);
+              if (payment.reference !== reference || payment.amount !== amount
+                || payment.currency !== 'GHS' || payment.domain !== 'test') {
+                throw new Error('Verification did not match the expected test payment.');
+              }
+              if (payment.status === 'failed' || payment.status === 'reversed') {
+                throw new Error('The sandbox payment failed or was reversed.');
+              }
+              if (payment.status !== 'success') continue;
+              if (payment.channel !== 'mobile_money') throw new Error('Payment did not use Mobile Money.');
+              console.log('GHS 5 MTN MoMo sandbox payment verified.');
+              process.exit(0);
+            }
+            throw new Error('The test payment did not complete within the verification window.');
+          } catch (error) {
+            console.error(error instanceof SyntaxError ? 'Paystack did not return valid JSON.' : error.message);
+            process.exitCode = 1;
+          }
+          JS

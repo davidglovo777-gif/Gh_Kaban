@@ -10,7 +10,48 @@ async function refreshSession() {
   }
   await sessionRefresh;
 }
-async function req(path,method='GET',body){if(!path.startsWith('/auth/'))await refreshSession();const r=await fetch(API+path,{method,headers:{apikey:KEY,...(session?.access_token?{Authorization:'Bearer '+session.access_token}:{}),'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});const raw=await r.text();const d=raw?JSON.parse(raw):null;if(!r.ok)throw Error(d?.message||d?.msg||d?.error_description||'Request failed');return d}function show(html){content.innerHTML=html;if(!modal.open)modal.showModal()}function form(html,fn){show('<form>'+html+'<button>Continue</button></form><p role="alert" id="error"></p>');content.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button:last-of-type');b.disabled=true;try{await fn(Object.fromEntries(new FormData(e.target)))}catch(err){const el=document.getElementById('error');if(el)el.textContent=err.message}finally{b.disabled=false}}}function login(next=board){form('<h2>Welcome to FixAm</h2><p>Customers can create a basic account to request services. Professionals must complete additional checks before offering services.</p><label>Email</label><input name="email" type="email" required><label>Password</label><input name="password" type="password" minlength="8" required><label>Action</label><select name="mode"><option value="login">Sign in</option><option value="signup">Create account</option></select>',async d=>{saveSession(await req(d.mode==='signup'?'/auth/v1/signup':'/auth/v1/token?grant_type=password','POST',{email:d.email,password:d.password}));if(!session?.access_token){saveSession(null);show('<h2>Check your email</h2><p>Confirm your account, then sign in.</p><button id="confirmSignIn">Sign in</button>');document.getElementById('confirmSignIn').onclick=()=>login(next);return}await ready(next)})}async function ready(next){if(!session?.access_token)return login(next);try{const p=await req('/rest/v1/profiles?id=eq.'+session.user.id);if(!p.length)return form('<h2>Complete profile</h2><label>Name</label><input name="display_name" required><label>City</label><input name="city" maxlength="100" required>',async d=>{await req('/rest/v1/profiles','POST',{...d,id:session.user.id});await next()});await next()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="saveSession(null);login()">Sign in again</button>')}}const serviceCatalogue = {
+async function req(path,method='GET',body){if(!path.startsWith('/auth/'))await refreshSession();const r=await fetch(API+path,{method,headers:{apikey:KEY,...(session?.access_token?{Authorization:'Bearer '+session.access_token}:{}),'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});const raw=await r.text();const d=raw?JSON.parse(raw):null;if(!r.ok)throw Error(d?.message||d?.msg||d?.error_description||'Request failed');return d}function show(html){content.innerHTML=html;if(!modal.open)modal.showModal()}function form(html,fn){show('<form>'+html+'<button>Continue</button></form><p role="alert" id="error"></p>');content.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button:last-of-type');b.disabled=true;try{await fn(Object.fromEntries(new FormData(e.target)))}catch(err){const el=document.getElementById('error');if(el)el.textContent=err.message}finally{b.disabled=false}}}function registrationPhone(value) {
+  const number = value.trim().replace(/[\s().-]/g, '');
+  if (/^0[235]\d{8}$/.test(number)) return '+233'+number.slice(1);
+  if (/^\+233[235]\d{8}$/.test(number)) return number;
+  if (!number.startsWith('+233') && /^\+[1-9]\d{7,14}$/.test(number)) return number;
+  throw Error('Enter a phone number in Ghana format (024 123 4567) or with its international country code.');
+}
+
+function login(next = board) {
+  form('<h2>Welcome to FixAm</h2><label for="authMode">Action</label>'+
+    '<select id="authMode" name="mode"><option value="login">Sign in</option><option value="signup">Create account</option></select>'+
+    '<label for="authEmail">Email</label><input id="authEmail" name="email" type="email" autocomplete="email" required>'+
+    '<label for="authPassword">Password</label><input id="authPassword" name="password" type="password" minlength="8" required>'+
+    '<div id="registrationPhoneField" hidden><label for="authPhone">Phone number</label>'+
+    '<input id="authPhone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="024 123 4567 or +233 24 123 4567" disabled></div>',
+    async data => {
+      const credentials = {email:data.email,password:data.password};
+      const signup = data.mode === 'signup';
+      if (signup) credentials.data = {contact_phone:registrationPhone(data.phone)};
+      saveSession(await req(signup?'/auth/v1/signup':'/auth/v1/token?grant_type=password','POST',credentials));
+      if (!session?.access_token) {
+        saveSession(null);
+        show('<h2>Check your email</h2><p>Confirm your account, then sign in.</p><button id="confirmSignIn">Sign in</button>');
+        document.getElementById('confirmSignIn').onclick = () => login(next);
+        return;
+      }
+      await ready(next);
+    });
+  const mode = document.getElementById('authMode');
+  const phone = document.getElementById('authPhone');
+  const password = document.getElementById('authPassword');
+  const updateMode = () => {
+    const signup = mode.value === 'signup';
+    document.getElementById('registrationPhoneField').hidden = !signup;
+    phone.disabled = !signup;
+    phone.required = signup;
+    password.autocomplete = signup ? 'new-password' : 'current-password';
+  };
+  mode.onchange = updateMode;
+  updateMode();
+}
+async function ready(next){if(!session?.access_token)return login(next);try{const p=await req('/rest/v1/profiles?id=eq.'+session.user.id);if(!p.length)return form('<h2>Complete profile</h2><label>Name</label><input name="display_name" required><label>City</label><input name="city" maxlength="100" required>',async d=>{await req('/rest/v1/profiles','POST',{...d,id:session.user.id});await next()});await next()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="saveSession(null);login()">Sign in again</button>')}}const serviceCatalogue = {
   plumbing: ['Plumbing', '🔧', ['Leak or blockage','Installation','Water supply','Other']],
   electrical: ['Electrical', '⚡', ['Power fault','Wiring','Lighting installation','Other']],
   construction: ['Construction', '🧱', ['New construction','Renovation','Repairs','Other']],

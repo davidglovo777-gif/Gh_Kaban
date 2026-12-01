@@ -601,6 +601,15 @@ async function verification() {
       });
   } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
 }
+function customerQuoteVerification(status) {
+  switch (status) {
+    case 'approved': return null;
+    case 'pending': return ['Verification pending. Check whether your ID is ready for review.', 'Check verification'];
+    case 'declined': return ['Your ID review was declined. Check the decision before submitting again.', 'Review decision'];
+    default: return ['Verify your identity before accepting a quote.', 'Verify my identity'];
+  }
+}
+
 async function taskDetail(id) {
   try {
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw Error('Invalid task');
@@ -614,7 +623,8 @@ async function taskDetail(id) {
     ]);
     const open = job.status === 'open';
     const assignment = assignments[0];
-    const needsIdentity = owner && open && offers.length && (await myCustomerIdentity())?.status !== 'approved';
+    const verificationPrompt = owner && open && offers.length
+      ? customerQuoteVerification((await myCustomerIdentity())?.status) : null;
     const budget = job.budget === null ? 'Budget not specified' : 'Budget: GHS '+esc(job.budget);
     let html = `<h2>${esc(job.title)}</h2>
       <p><strong>${esc(jobStatusLabel(job,owner))}</strong> · ${esc(job.city)} · ${budget}</p>
@@ -638,10 +648,13 @@ async function taskDetail(id) {
     }
     html += '<h3>Quotes'+(owner ? ' ('+offers.length+')' : '')+'</h3>';
     if (owner && open && !offers.length) html += '<p>No quotes yet. Check back here to compare and accept a quote.</p>';
-    if (needsIdentity) html += `<p>Verify your identity before accepting a quote.</p><button onclick="customerIdentity('${id}')">Verify my identity</button>`;
+    if (verificationPrompt) {
+      const [message, action] = verificationPrompt;
+      html += `<div class="notice"><p>${message}</p><button onclick="customerIdentity('${id}')">${action}</button></div>`;
+    }
     for (const offer of offers) {
       html += `<div class="job">GHS ${esc(offer.price)}<p>${esc(offer.message)}</p>`;
-      if (owner && open && !needsIdentity) html += `<button onclick="acceptQuote('${esc(offer.id)}','${id}')">Accept quotation</button>`;
+      if (owner && open && !verificationPrompt) html += `<button onclick="acceptQuote('${esc(offer.id)}','${id}')">Accept quotation</button>`;
       html += '</div>';
     }
     if (!owner && open && professional?.verified && !offers.length) {

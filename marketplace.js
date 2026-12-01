@@ -145,7 +145,7 @@ for (const [slug,[label,icon]] of Object.entries(serviceCatalogue)) {
 }
 
 function checkContact(s){if(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(s)||/(?:https?:\/\/|www\.|wa\.me\/|t\.me\/|whatsapp\.com|telegram\.me)/i.test(s)||/(?:^|[^\d])(?:\+?233[\s().-]*|0)[235][\s().-]*\d(?:[\s().-]*\d){7}(?!\d)/.test(s))throw Error('Please remove phone numbers, email addresses or external links and keep communication inside FixAm.');}
-function post(category){form('<h2>Find the right service</h2><p>Tell us what you need. Keep private contact details and exact addresses out of your public request.</p><label>Service category</label><select name="category" id="requestCategory">'+opts+'</select><label>What type of work?</label><select name="workType" id="requestType" required></select><label>When do you need it?</label><select name="urgency"><option>Flexible</option><option>Today</option><option>This week</option><option>Within a month</option></select><label>Region</label><select name="region" required>'+regionOptions()+'</select><label>Town or city</label><input name="city" maxlength="75" required><label>Short title</label><input name="title" maxlength="120" required><label>Estimated budget (GHS)</label><input name="budget" type="number" min="1" step=".01" required><label>Additional details</label><textarea name="description" maxlength="1600" required></textarea><label>Preferred completion date (optional)</label><input name="deadline" type="date">',async d=>{const {deadline,workType,urgency,region,...job}=d;if(!serviceQuestions[job.category]?.includes(workType))throw Error('Choose a valid service type');if(!job.city.trim())throw Error('Enter a town or city.');checkContact(job.title+' '+job.description+' '+job.city);const budget=Number(job.budget);if(!Number.isFinite(budget)||budget<=0)throw Error('Enter a valid budget');await req('/rest/v1/jobs','POST',{...job,region,city:job.city.trim()+', '+region,description:'Service type: '+workType+'\nTiming: '+urgency+'\n'+job.description+(deadline?'\nPreferred completion: '+deadline:''),budget,customer_id:session.user.id});await board()});const cat=document.getElementById('requestCategory'),type=document.getElementById('requestType');const update=()=>{type.innerHTML=(serviceQuestions[cat.value]||['Other']).map(v=>'<option>'+esc(v)+'</option>').join('')};if(Object.hasOwn(serviceQuestions,category))cat.value=category;cat.onchange=update;update()}
+function post(category){form('<h2>Find the right service</h2><p>Tell us what you need. Keep private contact details and exact addresses out of your public request.</p><label>Service category</label><select name="category" id="requestCategory">'+opts+'</select><label>What type of work?</label><select name="workType" id="requestType" required></select><label>When do you need it?</label><select name="urgency"><option>Flexible</option><option>Today</option><option>This week</option><option>Within a month</option></select><label>Region</label><select name="region" required>'+regionOptions()+'</select><label>Town or city</label><input name="city" maxlength="75" required><label>Short title</label><input name="title" maxlength="120" required><label>Estimated budget (GHS)</label><input name="budget" type="number" min="1" step=".01" required><label>Additional details</label><textarea name="description" maxlength="1600" required></textarea><label>Preferred completion date (optional)</label><input name="deadline" type="date">',async d=>{const {deadline,workType,urgency,region,...job}=d;if(!serviceQuestions[job.category]?.includes(workType))throw Error('Choose a valid service type');if(!job.city.trim())throw Error('Enter a town or city.');checkContact(job.title+' '+job.description+' '+job.city);const budget=Number(job.budget);if(!Number.isFinite(budget)||budget<=0)throw Error('Enter a valid budget');await req('/rest/v1/jobs','POST',{...job,region,city:job.city.trim()+', '+region,description:'Service type: '+workType+'\nTiming: '+urgency+'\n'+job.description+(deadline?'\nPreferred completion: '+deadline:''),budget,customer_id:session.user.id});await board({requestPosted:true})});const cat=document.getElementById('requestCategory'),type=document.getElementById('requestType');const update=()=>{type.innerHTML=(serviceQuestions[cat.value]||['Other']).map(v=>'<option>'+esc(v)+'</option>').join('')};if(Object.hasOwn(serviceQuestions,category))cat.value=category;cat.onchange=update;update()}
 const ghanaRegions = ['Greater Accra','Ashanti','Central','Eastern','Western','Western North','Volta','Oti','Northern','Savannah','North East','Upper East','Upper West','Bono','Bono East','Ahafo'];
 const regionOptions = selected => ghanaRegions.map(region =>
   '<option'+(region === selected ? ' selected' : '')+'>'+esc(region)+'</option>').join('');
@@ -258,7 +258,7 @@ function showHome() {
   window.scrollTo(0, 0);
 }
 
-async function board() {
+async function board({requestPosted = false} = {}) {
   try {
     const userId = session.user.id;
     const [jobs, assignments, professional, profiles] = await Promise.all([
@@ -276,7 +276,7 @@ async function board() {
       : 'Add your skills and service area to get started.';
     const returning = !dashboard.hidden;
     const filterIds = ['searchJobs','filterCategory','filterScope'];
-    const filterValues = filterIds.map(id => document.getElementById(id)?.value);
+    const filterValues = requestPosted ? ['', '', 'mine'] : filterIds.map(id => document.getElementById(id)?.value);
     dashboard.innerHTML = `
       <div class="dash-bar">
         <div class="dash-wrap dash-top">
@@ -320,6 +320,7 @@ async function board() {
           </section>
         </div>
         <section class="dash-card dash-jobs" aria-labelledby="jobHeading">
+          ${requestPosted ? '<p id="requestPosted" class="notice" role="status" tabindex="-1">Request posted. You can track it under My requests.</p>' : ''}
           <div class="dash-card-heading"><h2 id="jobHeading">Jobs</h2><span id="jobCount" role="status"></span></div>
           <div class="dash-filters">
             <div><label for="searchJobs">Search jobs</label><input id="searchJobs" placeholder="Job title or town"></div>
@@ -371,10 +372,15 @@ async function board() {
     if (modal.open) modal.close();
     landing.hidden = true;
     dashboard.hidden = false;
-    if (!returning) window.scrollTo(0, 0);
-    document.getElementById('dashHeading').focus({preventScroll:true});
+    if (requestPosted) document.getElementById('requestPosted').focus();
+    else {
+      if (!returning) window.scrollTo(0, 0);
+      document.getElementById('dashHeading').focus({preventScroll:true});
+    }
   } catch (e) {
-    show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Retry</button>');
+    const status = requestPosted ? '<p role="status">Your request was posted.</p>' : '';
+    const retry = requestPosted ? 'board({requestPosted:true})' : 'ready(board)';
+    show(status+'<p role="alert">'+esc(e.message)+'</p><button onclick="'+retry+'">Retry loading jobs</button>');
   }
 }
 const evidenceBucket = '/storage/v1/object';

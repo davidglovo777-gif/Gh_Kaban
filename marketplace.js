@@ -1,9 +1,181 @@
-const API='https://osopgsqmlhwujatflogv.supabase.co',KEY='sb_publishable_dTYMxBXizdTMOaYp5u79Yw_VkYEDZgN';let session=null;try{session=JSON.parse(sessionStorage.getItem('fixam.session')||'null')}catch{}function saveSession(s){session=s;try{if(s)sessionStorage.setItem('fixam.session',JSON.stringify(s));else sessionStorage.removeItem('fixam.session')}catch{}}async function signOut(){try{if(session)await req('/auth/v1/logout','POST')}catch{}finally{saveSession(null);modal.close()}}const modal=document.getElementById('modal'),content=document.getElementById('content');const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));async function req(path,method='GET',body){if(!path.startsWith('/auth/')&&session?.expires_at&&session.expires_at<=Date.now()/1000+60){try{saveSession(await req('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:session.refresh_token}))}catch{saveSession(null);throw Error('Session expired. Please sign in again.')}}const r=await fetch(API+path,{method,headers:{apikey:KEY,...(session?.access_token?{Authorization:'Bearer '+session.access_token}:{}),'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});const raw=await r.text();const d=raw?JSON.parse(raw):null;if(!r.ok)throw Error(d?.message||d?.msg||d?.error_description||'Request failed');return d}function show(html){content.innerHTML=html;if(!modal.open)modal.showModal()}function form(html,fn){show('<form>'+html+'<button>Continue</button></form><p role="alert" id="error"></p>');content.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await fn(Object.fromEntries(new FormData(e.target)))}catch(err){const el=document.getElementById('error');if(el)el.textContent=err.message}finally{b.disabled=false}}}function login(next=board){form('<h2>Welcome to FixAm</h2><p>Customers can create a basic account to request services. Professionals must complete additional checks before offering services.</p><label>Email</label><input name="email" type="email" required><label>Password</label><input name="password" type="password" minlength="8" required><label>Action</label><select name="mode"><option value="login">Sign in</option><option value="signup">Create account</option></select>',async d=>{saveSession(await req(d.mode==='signup'?'/auth/v1/signup':'/auth/v1/token?grant_type=password','POST',{email:d.email,password:d.password}));if(!session?.access_token){saveSession(null);show('<h2>Check your email</h2><p>Confirm your account, then sign in.</p><button onclick="login()">Sign in</button>');return}await ready(next)})}async function ready(next){if(!session?.access_token)return login(next);try{const p=await req('/rest/v1/profiles?id=eq.'+session.user.id);if(!p.length)return form('<h2>Complete profile</h2><label>Name</label><input name="display_name" required><label>City</label><input name="city" maxlength="100" required>',async d=>{await req('/rest/v1/profiles','POST',{...d,id:session.user.id});await next()});await next()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="saveSession(null);login()">Sign in again</button>')}}const categories=['plumbing','electrical','construction','appliances','painting','cleaning','delivery','it','beauty','auto','tutoring','property'];const opts=categories.map(c=>'<option>'+c+'</option>').join('');function checkContact(s){if(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(s)||/(?:https?:\/\/|www\.|wa\.me\/|t\.me\/|whatsapp\.com|telegram\.me)/i.test(s)||/(?:^|[^\d])(?:\+?233[\s().-]*|0)[235][\s().-]*\d(?:[\s().-]*\d){7}(?!\d)/.test(s))throw Error('Please remove phone numbers, email addresses or external links and keep communication inside FixAm.');}
+const API='https://osopgsqmlhwujatflogv.supabase.co',KEY='sb_publishable_dTYMxBXizdTMOaYp5u79Yw_VkYEDZgN';let session=null;try{session=JSON.parse(sessionStorage.getItem('fixam.session')||'null')}catch{}function saveSession(s){session=s;try{if(s)sessionStorage.setItem('fixam.session',JSON.stringify(s));else sessionStorage.removeItem('fixam.session')}catch{}}async function signOut(){try{if(session)await req('/auth/v1/logout','POST')}catch{}finally{saveSession(null);modal.close()}}const modal=document.getElementById('modal'),content=document.getElementById('content');const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let sessionRefresh;
+async function refreshSession() {
+  if (!session?.expires_at || session.expires_at > Date.now()/1000+60) return;
+  if (!sessionRefresh) {
+    const previous = session;
+    sessionRefresh = req('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:previous.refresh_token})
+      .then(result=>{if (session === previous) saveSession(result)})
+      .catch(()=>{if (session === previous) saveSession(null);throw Error('Session expired. Please sign in again.')})
+      .finally(()=>{sessionRefresh = null});
+  }
+  await sessionRefresh;
+}
+async function req(path,method='GET',body){if(!path.startsWith('/auth/'))await refreshSession();const r=await fetch(API+path,{method,headers:{apikey:KEY,...(session?.access_token?{Authorization:'Bearer '+session.access_token}:{}),'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{})});const raw=await r.text();const d=raw?JSON.parse(raw):null;if(!r.ok)throw Error(d?.message||d?.msg||d?.error_description||'Request failed');return d}function show(html){content.innerHTML=html;if(!modal.open)modal.showModal()}function form(html,fn){show('<form>'+html+'<button>Continue</button></form><p role="alert" id="error"></p>');content.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button:last-of-type');b.disabled=true;try{await fn(Object.fromEntries(new FormData(e.target)))}catch(err){const el=document.getElementById('error');if(el)el.textContent=err.message}finally{b.disabled=false}}}function login(next=board){form('<h2>Welcome to FixAm</h2><p>Customers can create a basic account to request services. Professionals must complete additional checks before offering services.</p><label>Email</label><input name="email" type="email" required><label>Password</label><input name="password" type="password" minlength="8" required><label>Action</label><select name="mode"><option value="login">Sign in</option><option value="signup">Create account</option></select>',async d=>{saveSession(await req(d.mode==='signup'?'/auth/v1/signup':'/auth/v1/token?grant_type=password','POST',{email:d.email,password:d.password}));if(!session?.access_token){saveSession(null);show('<h2>Check your email</h2><p>Confirm your account, then sign in.</p><button id="confirmSignIn">Sign in</button>');document.getElementById('confirmSignIn').onclick=()=>login(next);return}await ready(next)})}async function ready(next){if(!session?.access_token)return login(next);try{const p=await req('/rest/v1/profiles?id=eq.'+session.user.id);if(!p.length)return form('<h2>Complete profile</h2><label>Name</label><input name="display_name" required><label>City</label><input name="city" maxlength="100" required>',async d=>{await req('/rest/v1/profiles','POST',{...d,id:session.user.id});await next()});await next()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="saveSession(null);login()">Sign in again</button>')}}const categories=['plumbing','electrical','construction','appliances','painting','cleaning','delivery','it','beauty','auto','tutoring','property'];const opts=categories.map(c=>'<option>'+c+'</option>').join('');function checkContact(s){if(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(s)||/(?:https?:\/\/|www\.|wa\.me\/|t\.me\/|whatsapp\.com|telegram\.me)/i.test(s)||/(?:^|[^\d])(?:\+?233[\s().-]*|0)[235][\s().-]*\d(?:[\s().-]*\d){7}(?!\d)/.test(s))throw Error('Please remove phone numbers, email addresses or external links and keep communication inside FixAm.');}
 const serviceQuestions={plumbing:['Leak or blockage','Installation','Water supply','Other'],electrical:['Power fault','Wiring','Lighting installation','Other'],construction:['New construction','Renovation','Repairs','Other'],appliances:['Diagnosis','Repair','Installation','Other'],painting:['Interior','Exterior','Both','Other'],cleaning:['Regular cleaning','Deep cleaning','Move-in or move-out','Other'],delivery:['Parcel','Furniture','Shopping','Other'],it:['Computer repair','Network setup','Software support','Other'],beauty:['Hair','Makeup','Nails','Other'],auto:['Diagnostics','Maintenance','Repair','Other'],tutoring:['School subjects','Exam preparation','Skills training','Other'],property:['Inspection','Maintenance','Repairs','Other']};
-function post(){form('<h2>Find the right service</h2><p>Tell us what you need. Keep private contact details and exact addresses out of your public request.</p><label>Service category</label><select name="category" id="requestCategory">'+opts+'</select><label>What type of work?</label><select name="workType" id="requestType" required></select><label>When do you need it?</label><select name="urgency"><option>Flexible</option><option>Today</option><option>This week</option><option>Within a month</option></select><label>Region</label><select name="region" required>'+['Greater Accra','Ashanti','Central','Eastern','Western','Western North','Volta','Oti','Northern','Savannah','North East','Upper East','Upper West','Bono','Bono East','Ahafo'].map(r=>'<option>'+r+'</option>').join('')+'</select><label>Town or city</label><input name="city" maxlength="75" required><label>Short title</label><input name="title" maxlength="120" required><label>Estimated budget (GHS)</label><input name="budget" type="number" min="1" step=".01" required><label>Additional details</label><textarea name="description" maxlength="1600" required></textarea><label>Preferred completion date (optional)</label><input name="deadline" type="date">',async d=>{const {deadline,workType,urgency,region,...job}=d;if(!serviceQuestions[job.category]?.includes(workType))throw Error('Choose a valid service type');checkContact(job.title+' '+job.description+' '+job.city);const budget=Number(job.budget);if(!Number.isFinite(budget)||budget<=0)throw Error('Enter a valid budget');await req('/rest/v1/jobs','POST',{...job,city:job.city.trim()+', '+region,description:'Service type: '+workType+'\nTiming: '+urgency+'\n'+job.description+(deadline?'\nPreferred completion: '+deadline:''),budget,customer_id:session.user.id});await board()});const cat=document.getElementById('requestCategory'),type=document.getElementById('requestType');const update=()=>{type.innerHTML=(serviceQuestions[cat.value]||['Other']).map(v=>'<option>'+esc(v)+'</option>').join('')};cat.onchange=update;update()}
-async function pro(){form('<h2>Become a FixAm professional</h2><p>Professional onboarding is separate from your customer account. Create your skills profile first. Approval is required before submitting quotations.</p><div class="notice"><strong>Planned professional verification requirements</strong><p>Confirmed email and phone, government-issued ID, identity photo check, service area, relevant qualifications and company documents where applicable. Do not upload identity documents yet; secure submission is not available.</p></div><label>Skill</label><select name="category">'+opts+'</select><label>Experience</label><textarea name="bio" required></textarea>',async d=>{const p=await req('/rest/v1/professionals?user_id=eq.'+session.user.id);await req('/rest/v1/professionals'+(p.length?'?user_id=eq.'+session.user.id:''),p.length?'PATCH':'POST',p.length?d:{...d,user_id:session.user.id});await verification()})}async function board(){try{const jobs=await req('/rest/v1/jobs?order=created_at.desc&limit=100');const own=await req('/rest/v1/assignments?worker_id=eq.'+session.user.id);const assigned=new Set(own.map(a=>a.job_id));const professional=await req('/rest/v1/professionals?user_id=eq.'+session.user.id);show('<h2>FixAm dashboard</h2><section class="job"><h3>I need a service</h3><p>Find local professionals, request quotes and manage your own jobs.</p><button onclick="post()">Request a service</button> <button onclick="directory()">Browse professionals</button></section><section class="job"><h3>I offer services</h3><p>'+(!professional.length?'Create a professional profile to start onboarding.':professional[0].verified?'Your professional profile is approved. Browse available work.':'Your professional profile requires approval before you can submit quotations.')+'</p><button onclick="pro()">'+(professional.length?'Edit professional profile':'Become a professional')+'</button> <button onclick="verification()">Verification status</button></section><div class="actions"><button onclick="post()">Post task</button><button onclick="pro()">Offer services / professional profile</button><button onclick="verification()">Professional verification</button><button onclick="adminReview()">Review portal</button><button onclick="portfolio()">My portfolio</button><button onclick="directory()">Find professionals</button><button onclick="signOut()">Sign out</button></div><label>Search title or city</label><input id="searchJobs" placeholder="e.g. Accra"><label>Category</label><select id="filterCategory"><option value="">All categories</option>'+opts+'</select><label>View</label><select id="filterScope"><option value="all">All accessible tasks</option><option value="mine">My posted tasks</option><option value="assigned">My assigned work</option><option value="open">Open tasks</option></select><div id="jobResults"></div>');const render=()=>{const q=document.getElementById('searchJobs').value.toLowerCase().trim(),cat=document.getElementById('filterCategory').value,scope=document.getElementById('filterScope').value;const rows=jobs.filter(j=>(!cat||j.category===cat)&&(!q||(j.title+' '+j.city).toLowerCase().includes(q))&&(scope==='all'||scope==='mine'&&j.customer_id===session.user.id||scope==='assigned'&&assigned.has(j.id)||scope==='open'&&j.status==='open'));document.getElementById('jobResults').innerHTML=rows.map(j=>'<div class="job"><strong>'+esc(j.title)+'</strong><p>'+esc(j.city)+' · GHS '+esc(j.budget)+' · '+esc(j.status)+'</p><p>'+esc(j.description).replace(/\n/g,'<br>')+'</p><button onclick="taskDetail(\''+esc(j.id)+'\')">View task</button></div>').join('')||'<p>No matching tasks.</p>'};for(const id of ['searchJobs','filterCategory','filterScope'])document.getElementById(id).oninput=render;render()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Retry</button>')}}
-async function verification(){try{const p=await req('/rest/v1/professionals?user_id=eq.'+session.user.id);if(!p.length){show('<h2>Professional verification</h2><p>Create your professional profile first.</p><button onclick="pro()">Create profile</button>');return}const rows=await req('/rest/v1/verification_requests?worker_id=eq.'+session.user.id+'&order=submitted_at.desc');show('<h2>Professional verification</h2><p>Status: '+(p[0].verified?'Approved':esc(rows[0]?.status||'Not submitted'))+'</p><p>Verification review is not yet operational. Do not upload identity documents or sensitive information.</p><button onclick="ready(board)">Back to dashboard</button>')}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
-async function taskDetail(id){try{if(!/^[0-9a-f-]{36}$/i.test(id))throw Error('Invalid task');const [j]=await req('/rest/v1/jobs?id=eq.'+id);if(!j)throw Error('Task unavailable');const offers=await req('/rest/v1/offers?job_id=eq.'+id);const owner=j.customer_id===session.user.id;const pro=await req('/rest/v1/professionals?user_id=eq.'+session.user.id);let html='<h2>'+esc(j.title)+'</h2><p>'+esc(j.description)+'</p><p>GHS '+esc(j.budget)+' · '+esc(j.status)+'</p><button onclick="ready(board)">Back to tasks</button><h3>Quotations</h3>';for(const o of offers){html+='<div class="job">GHS '+esc(o.price)+'<p>'+esc(o.message)+'</p>'+(owner&&j.status==='open'?'<button onclick="acceptQuote(\''+esc(o.id)+'\',\''+id+'\')">Accept quotation</button>':'')+'</div>'}if(!owner&&j.status==='open'&&pro[0]?.verified&&!offers.length)html+='<button onclick="quote(\''+id+'\')">Submit quotation</button>';if(owner&&j.status==='assigned')html+='<button onclick="finishTask(\''+id+'\')">Mark completed</button>';const assignments=await req('/rest/v1/assignments?job_id=eq.'+id);if(assignments.length){html+='<h3>Assigned work</h3><p>Agreed price: GHS '+esc(assignments[0].agreed_price)+'</p><button onclick="chatTask(\''+id+'\')">Private messages</button>';if(owner&&j.status==='completed'){const reviews=await req('/rest/v1/reviews?job_id=eq.'+id);html+=reviews.length?'<p>Review submitted: '+esc(reviews[0].rating)+'/5</p>':'<button onclick="reviewTask(\''+id+'\',\''+esc(assignments[0].worker_id)+'\')">Leave a review</button>'}}show(html)}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
+function post(){form('<h2>Find the right service</h2><p>Tell us what you need. Keep private contact details and exact addresses out of your public request.</p><label>Service category</label><select name="category" id="requestCategory">'+opts+'</select><label>What type of work?</label><select name="workType" id="requestType" required></select><label>When do you need it?</label><select name="urgency"><option>Flexible</option><option>Today</option><option>This week</option><option>Within a month</option></select><label>Region</label><select name="region" required>'+regionOptions()+'</select><label>Town or city</label><input name="city" maxlength="75" required><label>Short title</label><input name="title" maxlength="120" required><label>Estimated budget (GHS)</label><input name="budget" type="number" min="1" step=".01" required><label>Additional details</label><textarea name="description" maxlength="1600" required></textarea><label>Preferred completion date (optional)</label><input name="deadline" type="date">',async d=>{const {deadline,workType,urgency,region,...job}=d;if(!serviceQuestions[job.category]?.includes(workType))throw Error('Choose a valid service type');if(!job.city.trim())throw Error('Enter a town or city.');checkContact(job.title+' '+job.description+' '+job.city);const budget=Number(job.budget);if(!Number.isFinite(budget)||budget<=0)throw Error('Enter a valid budget');await req('/rest/v1/jobs','POST',{...job,region,city:job.city.trim()+', '+region,description:'Service type: '+workType+'\nTiming: '+urgency+'\n'+job.description+(deadline?'\nPreferred completion: '+deadline:''),budget,customer_id:session.user.id});await board()});const cat=document.getElementById('requestCategory'),type=document.getElementById('requestType');const update=()=>{type.innerHTML=(serviceQuestions[cat.value]||['Other']).map(v=>'<option>'+esc(v)+'</option>').join('')};cat.onchange=update;update()}
+const ghanaRegions = ['Greater Accra','Ashanti','Central','Eastern','Western','Western North','Volta','Oti','Northern','Savannah','North East','Upper East','Upper West','Bono','Bono East','Ahafo'];
+const regionOptions = selected => ghanaRegions.map(region =>
+  '<option'+(region === selected ? ' selected' : '')+'>'+esc(region)+'</option>').join('');
+const normalizeTown = town => town.trim().replace(/\s+/g, ' ').toLowerCase();
+
+function jobLocation(job) {
+  const parts = job.city.split(',');
+  const suffix = parts.at(-1).trim();
+  const legacyRegion = parts.length > 1 && ghanaRegions.includes(suffix) ? suffix : '';
+  return { region: job.region || legacyRegion, town: legacyRegion ? parts.slice(0, -1).join(',').trim() : job.city };
+}
+
+function coversLocation(profile, region, town = '') {
+  if (!region || profile.service_region !== region) return false;
+  return !normalizeTown(town) || !profile.service_towns.length ||
+    profile.service_towns.some(area => normalizeTown(area) === normalizeTown(town));
+}
+
+function providerTitle(profile) {
+  return profile.business_name || (profile.category+' professional');
+}
+
+function coverageLabel(profile) {
+  if (!profile.service_region) return 'Coverage not specified';
+  return profile.service_region+' · '+(profile.service_towns.join(', ') || 'Entire region');
+}
+
+const myProfessional = async () => (await req('/rest/v1/professionals?user_id=eq.'+session.user.id))[0];
+const myVerification = async () => (await req('/rest/v1/verification_requests?worker_id=eq.'+session.user.id+'&order=submitted_at.desc&limit=1'))[0];
+
+async function pro() {
+  try {
+    const [profile, request] = await Promise.all([myProfessional(), myVerification()]);
+    const locked = profile?.verified || request?.status === 'pending';
+    form('<h2>'+ (profile ? 'Edit professional profile' : 'Become a FixAm professional')+'</h2>'+
+      '<p>Set up your public service profile. Professional approval is required before sending quotations.</p>'+
+      (locked ? '<p>Profile type, company name and category are locked during and after review.</p>' : '')+
+      '<label for="providerType">Profile type</label><select id="providerType" name="provider_type" '+(locked?'disabled':'')+'>'+
+      '<option value="individual">Individual professional</option><option value="company" '+(profile?.provider_type==='company'?'selected':'')+'>Company</option></select>'+
+      '<div id="companyField"><label for="companyName">Public company name</label><input id="companyName" name="business_name" maxlength="120" value="'+esc(profile?.business_name)+'" '+(locked?'disabled':'')+'></div>'+
+      '<label for="professionalCategory">Service category</label><select id="professionalCategory" name="category" '+(locked?'disabled':'')+'>'+opts+'</select>'+
+      '<label for="professionalBio">Experience</label><textarea id="professionalBio" name="bio" maxlength="1600" required>'+esc(profile?.bio)+'</textarea>'+
+      '<label for="coverageRegion">Service region</label><select id="coverageRegion" name="service_region" required><option value="">Choose a Ghana region</option>'+regionOptions(profile?.service_region)+'</select>'+
+      '<label for="coverageTowns">Towns or cities served</label><textarea id="coverageTowns" name="service_towns" maxlength="1150" placeholder="Separate towns with commas or new lines">'+esc(profile?.service_towns.join(', '))+'</textarea>'+
+      '<p>Leave the towns blank if you serve the entire selected region.</p>', async data => {
+      const towns = [...new Map(data.service_towns.split(/[,\n]/).map(town => town.trim().replace(/\s+/g, ' '))
+        .filter(Boolean).map(town => [normalizeTown(town), town])).values()];
+      if (towns.length > 15 || towns.some(town => town.length > 75)) throw Error('Enter up to 15 towns, with up to 75 characters per town.');
+      if (!data.bio.trim()) throw Error('Describe your experience.');
+      const updates = {bio:data.bio.trim(), service_region:data.service_region, service_towns:towns};
+      if (!locked) {
+        const business = data.provider_type === 'company' ? data.business_name.trim() : null;
+        if (data.provider_type === 'company' && !business) throw Error('Enter your company name.');
+        Object.assign(updates, {category:data.category, provider_type:data.provider_type, business_name:business});
+      }
+      checkContact([updates.bio, updates.business_name, ...towns].join(' '));
+      await req('/rest/v1/professionals'+(profile?'?user_id=eq.'+session.user.id:''), profile?'PATCH':'POST',
+        profile ? updates : {...updates,user_id:session.user.id});
+      await verification();
+    });
+    const type = document.getElementById('providerType');
+    const updateCompany = () => {
+      const company = type.value === 'company';
+      document.getElementById('companyField').hidden = !company;
+      document.getElementById('companyName').required = company;
+    };
+    if (profile?.category) document.getElementById('professionalCategory').value = profile.category;
+    type.onchange = updateCompany;
+    updateCompany();
+  } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
+}
+
+async function customerVerification() {
+  try {
+    await refreshSession();
+    const user = await req('/auth/v1/user');
+    show('<h2>Customer verification</h2><p>Email: '+esc(user.email)+'</p><p>'+
+      (user.email_confirmed_at ? 'Email confirmed.' : 'Email confirmation pending. Follow the link in your confirmation email.')+
+      '</p><p>This is the account check for requesting services as a customer.</p>'+
+      '<button onclick="ready(board)">Dashboard</button>');
+  } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
+}
+
+async function board(){try{const jobs=await req('/rest/v1/jobs?order=created_at.desc&limit=100');const own=await req('/rest/v1/assignments?worker_id=eq.'+session.user.id);const assigned=new Set(own.map(a=>a.job_id));const professional=await req('/rest/v1/professionals?user_id=eq.'+session.user.id);show('<h2>FixAm dashboard</h2><section class="job"><h3>I need a service</h3><p>Find local professionals, request quotes and manage your own jobs.</p><button onclick="post()">Request a service</button> <button onclick="directory()">Browse professionals</button> <button onclick="customerVerification()">Customer verification</button></section><section class="job"><h3>I offer services</h3><p>'+(!professional.length?'Create a professional profile to start onboarding.':professional[0].verified?'Your professional profile is approved. Browse available work.':'Your professional profile requires approval before you can submit quotations.')+'</p><button onclick="pro()">'+(professional.length?'Edit professional profile':'Become a professional')+'</button> <button onclick="verification()">Verification status</button></section><div class="actions"><button onclick="post()">Post task</button><button onclick="pro()">Offer services / professional profile</button><button onclick="verification()">Professional verification</button><button onclick="adminReview()">Review portal</button><button onclick="portfolio()">My portfolio</button><button onclick="directory()">Find professionals</button><button onclick="signOut()">Sign out</button></div><label>Search title or city</label><input id="searchJobs" placeholder="e.g. Accra"><label>Category</label><select id="filterCategory"><option value="">All categories</option>'+opts+'</select><label>View</label><select id="filterScope"><option value="all">All accessible tasks</option><option value="mine">My posted tasks</option><option value="assigned">My assigned work</option><option value="open">Open tasks</option>'+(professional[0]?.service_region?'<option value="coverage">Open tasks in my service area</option>':'')+'</select><div id="jobResults"></div>');const render=()=>{const q=document.getElementById('searchJobs').value.toLowerCase().trim(),cat=document.getElementById('filterCategory').value,scope=document.getElementById('filterScope').value;const rows=jobs.filter(j=>(!cat||j.category===cat)&&(!q||(j.title+' '+j.city).toLowerCase().includes(q))&&(scope==='all'||scope==='mine'&&j.customer_id===session.user.id||scope==='assigned'&&assigned.has(j.id)||scope==='open'&&j.status==='open'||scope==='coverage'&&j.status==='open'&&
+  j.customer_id!==session.user.id&&j.category===professional[0].category&&jobLocation(j).region&&
+  coversLocation(professional[0],jobLocation(j).region,jobLocation(j).town)));document.getElementById('jobResults').innerHTML=rows.map(j=>'<div class="job"><strong>'+esc(j.title)+'</strong><p>'+esc(j.city)+' · GHS '+esc(j.budget)+' · '+esc(j.status)+'</p><p>'+esc(j.description).replace(/\n/g,'<br>')+'</p><button onclick="taskDetail(\''+esc(j.id)+'\')">View task</button></div>').join('')||'<p>No matching tasks.</p>'};for(const id of ['searchJobs','filterCategory','filterScope'])document.getElementById(id).oninput=render;render()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Retry</button>')}}
+const evidenceBucket = '/storage/v1/object';
+const evidenceFolder = request => request.worker_id+'/'+request.id;
+const evidenceTypes = profile => profile.provider_type === 'company'
+  ? {identity:'Authorized representative’s government-issued ID', registration:'Company registration document'}
+  : {identity:'Government-issued ID'};
+const documentTypes = ['image/jpeg','image/png','application/pdf'];
+
+async function evidenceFiles(request) {
+  const files = await req(evidenceBucket+'/list/identity-documents','POST',{prefix:evidenceFolder(request),limit:100});
+  return new Set(files.map(file => file.name));
+}
+
+async function evidenceFile(request, name, file) {
+  await refreshSession();
+  const response = await fetch(API+evidenceBucket+(file?'/identity-documents/':'/authenticated/identity-documents/')+evidenceFolder(request)+'/'+name, {
+    method:file ? 'POST' : 'GET',
+    headers:{apikey:KEY,Authorization:'Bearer '+session.access_token,
+      ...(file ? {'Content-Type':file.type,'x-upsert':'false'} : {})},
+    ...(file ? {body:file} : {})
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(()=>null);
+    throw Error(error?.message || 'Could not access the evidence file.');
+  }
+  return file ? undefined : response.blob();
+}
+
+async function verification() {
+  try {
+    const [profile, request] = await Promise.all([myProfessional(),myVerification()]);
+    const back = '<button type="button" onclick="ready(board)">Dashboard</button>';
+    if (!profile?.service_region && !profile?.verified) {
+      show('<h2>Professional verification</h2><p>Complete your professional profile and service coverage first.</p>'+
+        '<button onclick="pro()">Open professional profile</button>'+back);
+      return;
+    }
+    if (profile.verified) {
+      show('<h2>Professional verification</h2><p>Approved. You can submit quotations.</p>'+back);
+      return;
+    }
+    if (request?.status === 'pending') {
+      const files = await evidenceFiles(request);
+      const remaining = Object.entries(evidenceTypes(profile)).filter(([name]) => !files.has(name));
+      if (!remaining.length) {
+        show('<h2>Professional verification</h2><p>Pending review. The required evidence has been received.</p>'+back);
+        return;
+      }
+      form('<h2>Professional verification</h2><p>Awaiting evidence. Upload only the documents listed below. Access is restricted to your account and authorized reviewers.</p>'+
+        '<p>Accepted formats are PDF, JPEG and PNG, with up to 10 MB per file.</p>'+
+        remaining.map(([name,label])=>'<label for="file-'+name+'">'+esc(label)+'</label><input id="file-'+name+'" type="file" name="'+name+'" accept=".pdf,.jpg,.jpeg,.png" required>').join('')+
+        '<label><input type="checkbox" required> I agree to share these documents with authorized FixAm reviewers for professional verification.</label>'+back,async data=>{
+        for (const [name] of remaining) {
+          const file = data[name];
+          if (!file?.size || file.size > 10485760 || !documentTypes.includes(file.type)) throw Error('Choose a PDF, JPEG or PNG file of up to 10 MB.');
+        }
+        const uploaded = await evidenceFiles(request);
+        for (const [name] of remaining) {
+          if (!uploaded.has(name)) await evidenceFile(request,name,data[name]);
+        }
+        await verification();
+      });
+      return;
+    }
+    form('<h2>Professional verification</h2>'+
+      (request?.status==='declined'?'<p>Declined. '+esc(request.decision_note)+'</p>':'<p>Review has not been requested.</p>')+
+      '<p>Confirm your account email, then start a review request. You will be asked for '+Object.values(evidenceTypes(profile)).map(esc).join(' and ')+'.</p>'+back,
+      async ()=>{
+        try {
+          await req('/rest/v1/verification_requests','POST',{worker_id:session.user.id});
+        } catch (e) {
+          if ((await myVerification())?.status !== 'pending') throw e;
+        }
+        await verification();
+      });
+  } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
+}
+async function taskDetail(id){try{if(!/^[0-9a-f-]{36}$/i.test(id))throw Error('Invalid task');const [j]=await req('/rest/v1/jobs?id=eq.'+id);if(!j)throw Error('Task unavailable');const offers=await req('/rest/v1/offers?job_id=eq.'+id);const owner=j.customer_id===session.user.id;const pro=await req('/rest/v1/professionals?user_id=eq.'+session.user.id);let html='<h2>'+esc(j.title)+'</h2><p>'+esc(j.description)+'</p><p>GHS '+esc(j.budget)+' · '+esc(j.status)+'</p><button onclick="ready(board)">Back to tasks</button><h3>Quotations</h3>';if(owner&&jobLocation(j).region)html+='<button id="taskProfessionals">Find professionals for this task</button>';for(const o of offers){html+='<div class="job">GHS '+esc(o.price)+'<p>'+esc(o.message)+'</p>'+(owner&&j.status==='open'?'<button onclick="acceptQuote(\''+esc(o.id)+'\',\''+id+'\')">Accept quotation</button>':'')+'</div>'}if(!owner&&j.status==='open'&&pro[0]?.verified&&!offers.length)html+='<button onclick="quote(\''+id+'\')">Submit quotation</button>';if(owner&&j.status==='assigned')html+='<button onclick="finishTask(\''+id+'\')">Mark completed</button>';const assignments=await req('/rest/v1/assignments?job_id=eq.'+id);if(assignments.length){html+='<h3>Assigned work</h3><p>Agreed price: GHS '+esc(assignments[0].agreed_price)+'</p><button onclick="chatTask(\''+id+'\')">Private messages</button>';if(owner&&j.status==='completed'){const reviews=await req('/rest/v1/reviews?job_id=eq.'+id);html+=reviews.length?'<p>Review submitted: '+esc(reviews[0].rating)+'/5</p>':'<button onclick="reviewTask(\''+id+'\',\''+esc(assignments[0].worker_id)+'\')">Leave a review</button>'}}show(html);const match=document.getElementById('taskProfessionals');if(match)match.onclick=()=>directory(j)}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
 function quote(id){form('<h2>Submit quotation</h2><p>Include labour, materials and expected duration. Keep all job communication inside FixAm. Do not include phone numbers, email addresses or external messaging links.</p><label>Total proposed price (GHS)</label><input name="price" type="number" min="1" step=".01" required><label>Proposal</label><textarea name="message" maxlength="2000" required></textarea>',async d=>{if(!d.message.trim())throw Error('Enter a proposal.');checkContact(d.message);if(!Number.isFinite(Number(d.price))||Number(d.price)<=0)throw Error('Enter a valid price.');await req('/rest/v1/offers','POST',{job_id:id,worker_id:session.user.id,price:Number(d.price),message:d.message});await taskDetail(id)})}
 async function acceptQuote(offer,id){if(!confirm('Accept this quotation and assign the task? This does not transfer any money.'))return;try{await req('/rest/v1/rpc/accept_offer','POST',{p_offer:offer});await taskDetail(id)}catch(e){alert(e.message)}}
 async function finishTask(id){if(!confirm('Confirm that you have inspected the work and are satisfied it is complete?'))return;try{await req('/rest/v1/rpc/complete_job','POST',{p_job:id});await taskDetail(id)}catch(e){alert(e.message)}}
@@ -13,11 +185,66 @@ function reviewTask(id,worker){form('<h2>Review completed work</h2><label>Rating
 
 async function portfolio(){try{const p=await req('/rest/v1/professionals?user_id=eq.'+session.user.id);if(!p.length){show('<h2>My portfolio</h2><p>Create a professional profile first.</p><button onclick="pro()">Create profile</button>');return}const rows=await req('/rest/v1/portfolios?worker_id=eq.'+session.user.id+'&order=created_at.desc');show('<h2>My portfolio</h2><p>Showcase your experience. Do not include customer names, addresses or private details.</p><button onclick="addPortfolio()">Add project</button><button onclick="ready(board)">Dashboard</button>'+rows.map(r=>'<div class="job"><strong>'+esc(r.title)+'</strong><p>'+esc(r.description)+'</p></div>').join(''))}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
 function addPortfolio(){form('<h2>Add previous work</h2><label>Project title</label><input name="title" maxlength="120" required><label>Work completed</label><textarea name="description" maxlength="2000" required></textarea>',async d=>{await req('/rest/v1/portfolios','POST',{...d,worker_id:session.user.id});await portfolio()})}
-async function directory(){try{const rows=await req('/rest/v1/professionals?verified=eq.true&limit=100');const reviews=await req('/rest/v1/reviews?select=worker_id,rating&limit=1000');const stats=new Map();for(const r of reviews){const v=stats.get(r.worker_id)||{sum:0,count:0};v.sum+=Number(r.rating);v.count++;stats.set(r.worker_id,v)}show('<h2>Find a FixAm professional</h2><p>Compare approved service providers by category, experience and available completed-job reviews. Approval does not guarantee workmanship.</p><button onclick="ready(board)">Dashboard</button><label>Service category</label><select id="directoryCategory"><option value="">All categories</option>'+opts+'</select><label>Search skills or experience</label><input id="directorySearch" placeholder="e.g. installation"><label>Sort by</label><select id="directorySort"><option value="default">Default</option><option value="rating">Highest reviewed rating</option><option value="count">Most reviews</option></select><p id="directoryCount" role="status"></p><div id="directoryResults"></div>');const render=()=>{const cat=document.getElementById('directoryCategory').value,q=document.getElementById('directorySearch').value.trim().toLowerCase(),sort=document.getElementById('directorySort').value;const filtered=rows.filter(r=>(!cat||r.category===cat)&&(!q||(r.category+' '+(r.bio||'')).toLowerCase().includes(q)));const score=r=>{const v=stats.get(r.user_id);return v?v.sum/v.count:0};if(sort==='rating')filtered.sort((a,b)=>score(b)-score(a));if(sort==='count')filtered.sort((a,b)=>(stats.get(b.user_id)?.count||0)-(stats.get(a.user_id)?.count||0));document.getElementById('directoryCount').textContent=filtered.length+' matching professionals (up to 100 loaded)';document.getElementById('directoryResults').innerHTML=filtered.map(r=>'<div class="job"><strong>'+esc(r.category)+' professional</strong><p>Approved professional</p><p>'+esc(r.bio||'')+'</p><p>'+(stats.has(r.user_id)?score(r).toFixed(1)+' / 5 · '+stats.get(r.user_id).count+' loaded reviews':'No reviews in loaded results')+'</p><button onclick="professionalDetail(\''+esc(r.user_id)+'\')">View portfolio and reviews</button></div>').join('')||'<p>No matching approved professionals. Try another category or post a task.</p><button onclick="ready(post)">Post a task</button>'};for(const id of ['directoryCategory','directorySearch','directorySort'])document.getElementById(id).oninput=render;render()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
-async function professionalDetail(id){try{if(!/^[0-9a-f-]{36}$/i.test(id))throw Error('Invalid profile');const p=await req('/rest/v1/professionals?user_id=eq.'+id+'&verified=eq.true');if(!p.length)throw Error('Profile unavailable');const work=await req('/rest/v1/portfolios?worker_id=eq.'+id+'&order=created_at.desc');const reviews=await req('/rest/v1/reviews?worker_id=eq.'+id+'&order=created_at.desc');show('<h2>'+esc(p[0].category)+' professional</h2><p>'+esc(p[0].bio)+'</p><button onclick="directory()">Back to professionals</button><h3>Previous work</h3>'+(work.map(r=>'<div class="job"><strong>'+esc(r.title)+'</strong><p>'+esc(r.description)+'</p></div>').join('')||'<p>No portfolio entries yet.</p>')+'<h3>Completed-job reviews</h3>'+(reviews.map(r=>'<div class="job"><strong>'+esc(r.rating)+'/5</strong><p>'+esc(r.body)+'</p></div>').join('')||'<p>No reviews yet.</p>'))}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="directory()">Back</button>')}}
+async function directory(job){try{const rows=await req('/rest/v1/professionals?verified=eq.true&limit=100');const reviews=await req('/rest/v1/reviews?select=worker_id,rating&limit=1000');const stats=new Map();for(const r of reviews){const v=stats.get(r.worker_id)||{sum:0,count:0};v.sum+=Number(r.rating);v.count++;stats.set(r.worker_id,v)}show('<h2>Find a FixAm professional</h2><p>Compare approved service providers by category, experience and available completed-job reviews. Approval does not guarantee workmanship.</p><button onclick="ready(board)">Dashboard</button><label>Service category</label><select id="directoryCategory"><option value="">All categories</option>'+opts+'</select><label for="directoryRegion">Service region</label><select id="directoryRegion"><option value="">All regions</option>'+regionOptions()+'</select><label for="directoryTown">Town or city</label><input id="directoryTown" maxlength="75" placeholder="Choose a region first"><label>Search name, skills or experience</label><input id="directorySearch" placeholder="e.g. installation"><label>Sort by</label><select id="directorySort"><option value="default">Default</option><option value="rating">Highest reviewed rating</option><option value="count">Most reviews</option></select><p id="directoryCount" role="status"></p><div id="directoryResults"></div>');const render=()=>{const cat=document.getElementById('directoryCategory').value,q=document.getElementById('directorySearch').value.trim().toLowerCase(),sort=document.getElementById('directorySort').value;const region=document.getElementById('directoryRegion').value,town=document.getElementById('directoryTown').value;
+const townInput=document.getElementById('directoryTown');
+townInput.disabled=!region;
+if(!region)townInput.value='';
+const filtered=rows.filter(r=>(!cat||r.category===cat)&&(!q||(providerTitle(r)+' '+r.category+' '+(r.bio||'')).toLowerCase().includes(q))&&
+  (!region||coversLocation(r,region,town)));const score=r=>{const v=stats.get(r.user_id);return v?v.sum/v.count:0};if(sort==='rating')filtered.sort((a,b)=>score(b)-score(a));if(sort==='count')filtered.sort((a,b)=>(stats.get(b.user_id)?.count||0)-(stats.get(a.user_id)?.count||0));document.getElementById('directoryCount').textContent=filtered.length+' matching professionals (up to 100 loaded)';document.getElementById('directoryResults').innerHTML=filtered.map(r=>'<div class="job"><strong>'+esc(providerTitle(r))+'</strong><p>Approved '+esc(r.provider_type)+' · '+esc(r.category)+'</p><p>'+esc(coverageLabel(r))+'</p><p>'+esc(r.bio||'')+'</p><p>'+(stats.has(r.user_id)?score(r).toFixed(1)+' / 5 · '+stats.get(r.user_id).count+' loaded reviews':'No reviews in loaded results')+'</p><button onclick="professionalDetail(\''+esc(r.user_id)+'\')">View portfolio and reviews</button></div>').join('')||'<p>No matching approved professionals. Try another category or post a task.</p><button onclick="ready(post)">Post a task</button>'};if(job){
+const {region,town}=jobLocation(job);
+document.getElementById('directoryCategory').value=job.category;
+document.getElementById('directoryRegion').value=region;
+document.getElementById('directoryTown').value=region?town:'';
+}
+for(const id of ['directoryCategory','directorySearch','directorySort','directoryRegion','directoryTown'])document.getElementById(id).oninput=render;render()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
+async function professionalDetail(id){try{if(!/^[0-9a-f-]{36}$/i.test(id))throw Error('Invalid profile');const p=await req('/rest/v1/professionals?user_id=eq.'+id+'&verified=eq.true');if(!p.length)throw Error('Profile unavailable');const work=await req('/rest/v1/portfolios?worker_id=eq.'+id+'&order=created_at.desc');const reviews=await req('/rest/v1/reviews?worker_id=eq.'+id+'&order=created_at.desc');show('<h2>'+esc(providerTitle(p[0]))+'</h2><p>Approved '+esc(p[0].provider_type)+' · '+esc(p[0].category)+'</p><p>'+esc(coverageLabel(p[0]))+'</p><p>'+esc(p[0].bio)+'</p><button onclick="directory()">Back to professionals</button><h3>Previous work</h3>'+(work.map(r=>'<div class="job"><strong>'+esc(r.title)+'</strong><p>'+esc(r.description)+'</p></div>').join('')||'<p>No portfolio entries yet.</p>')+'<h3>Completed-job reviews</h3>'+(reviews.map(r=>'<div class="job"><strong>'+esc(r.rating)+'/5</strong><p>'+esc(r.body)+'</p></div>').join('')||'<p>No reviews yet.</p>'))}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="directory()">Back</button>')}}
 
 
-async function adminReview(){try{const rows=await req('/rest/v1/verification_requests?status=eq.pending&order=submitted_at.asc');show('<h2>Verification review portal</h2><p>Only authorized administrators can approve or decline requests. Do not approve without independently checking evidence.</p><button onclick="ready(board)">Dashboard</button>'+(rows.map(r=>'<div class="job"><p>Request '+esc(r.id)+'</p><p>Submitted '+esc(r.submitted_at)+'</p><button onclick="reviewDecision(\''+esc(r.id)+'\')">Record decision</button></div>').join('')||'<p>No accessible pending requests.</p>'))}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
+async function adminReview() {
+  try {
+    const rows = await req('/rest/v1/verification_requests?status=eq.pending&order=submitted_at.asc');
+    show('<h2>Verification review portal</h2><p>Review the evidence before recording a decision.</p>'+
+      '<button onclick="ready(board)">Dashboard</button>'+
+      (rows.map(r=>'<div class="job"><p>Request '+esc(r.id)+'</p><p>Submitted '+esc(r.submitted_at)+
+        '</p><button onclick="inspectVerification(\''+esc(r.id)+'\')">Review application</button></div>').join('')||
+        '<p>No accessible pending requests.</p>'));
+  } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
+}
+
+async function inspectVerification(id) {
+  try {
+    const [request] = await req('/rest/v1/verification_requests?id=eq.'+encodeURIComponent(id)+'&status=eq.pending');
+    if (!request) throw Error('Pending request not found.');
+    const [[profile],files] = await Promise.all([
+      req('/rest/v1/professionals?user_id=eq.'+request.worker_id), evidenceFiles(request)
+    ]);
+    if (!profile) throw Error('Professional profile unavailable.');
+    const evidence = Object.entries(evidenceTypes(profile));
+    show('<h2>'+esc(providerTitle(profile))+'</h2><p>'+esc(profile.provider_type)+' · '+esc(profile.category)+
+      '</p><p>'+esc(coverageLabel(profile))+'</p><p>'+esc(profile.bio)+'</p>'+
+      evidence.map(([name,label])=>files.has(name)?
+        '<p><button id="evidence-'+name+'">Download '+esc(label)+'</button></p>':
+        '<p>Awaiting '+esc(label)+'</p>').join('')+
+      '<p id="downloadError" role="alert"></p><button id="decideVerification">Record decision</button>'+
+      '<button onclick="adminReview()">Back to requests</button>');
+    for (const [name] of evidence) {
+      const button = document.getElementById('evidence-'+name);
+      if (!button) continue;
+      button.onclick = async () => {
+        try {
+          const blob = await evidenceFile(request,name);
+          const extension = {'image/jpeg':'jpg','image/png':'png','application/pdf':'pdf'}[blob.type] || 'bin';
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = name+'.'+extension;
+          link.click();
+          setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        } catch (e) { document.getElementById('downloadError').textContent = e.message; }
+      };
+    }
+    document.getElementById('decideVerification').onclick = ()=>reviewDecision(id);
+  } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="adminReview()">Back to requests</button>'); }
+}
 function reviewDecision(id){form('<h2>Record verification decision</h2><label>Decision</label><select name="decision"><option value="decline">Decline</option><option value="approve">Approve</option></select><label>Reason (do not include sensitive personal data)</label><textarea name="note" maxlength="1000" required></textarea><label><input type="checkbox" name="checked" required> I have independently reviewed the evidence and am authorized to make this decision.</label>',async d=>{await req('/rest/v1/rpc/review_verification','POST',{p_request:id,p_approve:d.decision==='approve',p_note:d.note});await adminReview()})}
 
 async function callPreview(id){

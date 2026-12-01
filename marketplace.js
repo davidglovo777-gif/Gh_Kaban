@@ -115,13 +115,13 @@ function emailLogin(next, signInOnly = false) {
 async function ready(next){if(!session?.access_token)return login(next);try{const p=await req('/rest/v1/profiles?id=eq.'+session.user.id);if(!p.length)return form('<h2>Complete profile</h2><label>Name</label><input name="display_name" required><label>City</label><input name="city" maxlength="100" required>',async d=>{await req('/rest/v1/profiles','POST',{...d,id:session.user.id});await next()});await next()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="saveSession(null);login()">Sign in again</button>')}}const serviceCatalogue = {
   plumbing: ['Plumbing', ['Leak or blockage','Installation','Water supply','Other']],
   electrical: ['Electrical', ['Power fault','Wiring','Lighting installation','Other']],
-  construction: ['Construction', ['New construction','Renovation','Repairs','Other']],
+  construction: ['General construction', ['New construction','Renovation','Repairs','Other']],
   appliances: ['Appliance repair', ['Diagnosis','Repair','Installation','Other']],
   painting: ['Painting', ['Interior','Exterior','Both','Other']],
   cleaning: ['Cleaning', ['Regular cleaning','Deep cleaning','Move-in or move-out','Other']],
   delivery: ['Delivery', ['Parcel','Furniture','Shopping','Other']],
   it: ['Digital & IT', ['Computer repair','Network setup','Software support','Other']],
-  beauty: ['Beauty & makeup', ['Hair','Makeup','Nails','Other']],
+  beauty: ['Beauty services', ['Hair','Makeup','Nails','Other']],
   auto: ['Auto repair', ['Diagnostics','Maintenance','Repair','Other']],
   tutoring: ['Tutoring', ['School subjects','Exam preparation','Skills training','Other']],
   property: ['Property maintenance', ['Inspection','Maintenance','Repairs','Other']],
@@ -130,19 +130,35 @@ async function ready(next){if(!session?.access_token)return login(next);try{cons
   movers: ['Movers', ['House move','Office move','Packing and unpacking','Other']],
   handyman: ['Handyman services', ['Furniture assembly','Mounting and installation','Minor repairs','Other']],
   carpentry: ['Carpentry', ['Custom furniture','Doors and frames','Cabinetry and shelving','Woodwork repairs','Other']],
-  masonry: ['Masonry', ['Blockwork and bricklaying','Plastering and rendering','Wall repairs','Other']]
+  masonry: ['Masonry', ['Blockwork and bricklaying','Plastering and rendering','Wall repairs','Other']],
+  tiling: ['Tiling', ['Floor tiles','Wall tiles','Tile replacement','Regrouting','Other']],
+  makeup: ['Makeup artistry', ['Bridal makeup','Event makeup','Makeup lessons','Other']]
+};
+const serviceGroups = {
+  building: {label:'Construction & renovation', photo:2, trades:['construction','masonry','tiling','carpentry','painting']},
+  home: {label:'Home services & repairs', photo:0, trades:['plumbing','electrical','appliances','handyman','cleaning','property']},
+  moving: {label:'Moving & delivery', photo:14, trades:['movers','delivery']},
+  personal: {label:'Beauty & personal care', photo:8, trades:['beauty','makeup']},
+  events: {label:'Events', photo:13, trades:['events']},
+  fashion: {label:'Fashion', photo:12, trades:['fashion']},
+  auto: {label:'Automotive', photo:9, trades:['auto']},
+  tech: {label:'Digital & IT', photo:7, trades:['it']},
+  learning: {label:'Education', photo:10, trades:['tutoring']}
 };
 const categoryLabel = slug => Object.hasOwn(serviceCatalogue, slug) ? serviceCatalogue[slug][0] : slug;
-const opts = Object.entries(serviceCatalogue).map(([slug,[label]]) =>
-  '<option value="'+slug+'">'+esc(label)+'</option>').join('');
+const tradeOption = slug => '<option value="'+slug+'">'+esc(categoryLabel(slug))+'</option>';
+const opts = Object.values(serviceGroups).map(({label,trades}) =>
+  '<optgroup label="'+esc(label)+'">'+trades.map(tradeOption).join('')+'</optgroup>').join('');
 const serviceQuestions = Object.fromEntries(Object.entries(serviceCatalogue).map(([slug,[,questions]]) => [slug,questions]));
+const tradesFor = profile => [profile.category,...(profile.additional_trades || [])].filter(Boolean);
+const tradeLabels = profile => tradesFor(profile).map(categoryLabel).join(', ');
 
-// The photo grid follows the catalogue order, left to right in rows of four.
-for (const [index,[slug,[label]]] of Object.entries(serviceCatalogue).entries()) {
+// Photo indices refer to the original four-by-four image sheet.
+for (const [group,{label,photo:index}] of Object.entries(serviceGroups)) {
   const tile = document.createElement('button');
   tile.type = 'button';
   tile.className = 'tile';
-  tile.dataset.category = slug;
+  tile.dataset.category = group;
   const photo = document.createElement('span');
   photo.className = 'tile-photo';
   photo.setAttribute('aria-hidden','true');
@@ -152,12 +168,60 @@ for (const [index,[slug,[label]]] of Object.entries(serviceCatalogue).entries())
   name.className = 'tile-name';
   name.textContent = label;
   tile.append(photo,name);
-  tile.onclick = () => ready(() => post(slug));
+  tile.onclick = () => ready(() => post({group}));
   document.getElementById('categories').append(tile);
 }
 
 function checkContact(s){if(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(s)||/(?:https?:\/\/|www\.|wa\.me\/|t\.me\/|whatsapp\.com|telegram\.me)/i.test(s)||/(?:^|[^\d])(?:\+?233[\s().-]*|0)[235][\s().-]*\d(?:[\s().-]*\d){7}(?!\d)/.test(s))throw Error('Please remove phone numbers, email addresses or external links and keep communication inside FixAm.');}
-function post(category){form('<h2>Find the right service</h2><p>Tell us what you need. Keep private contact details and exact addresses out of your public request.</p><label>Service category</label><select name="category" id="requestCategory">'+opts+'</select><label>What type of work?</label><select name="workType" id="requestType" required></select><label>When do you need it?</label><select name="urgency"><option>Flexible</option><option>Today</option><option>This week</option><option>Within a month</option></select><label>Region</label><select name="region" required>'+regionOptions()+'</select><label>Town or city</label><input name="city" maxlength="75" required><label>Short title</label><input name="title" maxlength="120" required><label>Estimated budget (GHS)</label><input name="budget" type="number" min="1" step=".01" required><label>Additional details</label><textarea name="description" maxlength="1600" required></textarea><label>Preferred completion date (optional)</label><input name="deadline" type="date">',async d=>{const {deadline,workType,urgency,region,...job}=d;if(!serviceQuestions[job.category]?.includes(workType))throw Error('Choose a valid service type');if(!job.city.trim())throw Error('Enter a town or city.');checkContact(job.title+' '+job.description+' '+job.city);const budget=Number(job.budget);if(!Number.isFinite(budget)||budget<=0)throw Error('Enter a valid budget');await req('/rest/v1/jobs','POST',{...job,region,city:job.city.trim()+', '+region,description:'Service type: '+workType+'\nTiming: '+urgency+'\n'+job.description+(deadline?'\nPreferred completion: '+deadline:''),budget,customer_id:session.user.id});await board({requestPosted:true})});const cat=document.getElementById('requestCategory'),type=document.getElementById('requestType');const update=()=>{type.innerHTML=(serviceQuestions[cat.value]||['Other']).map(v=>'<option>'+esc(v)+'</option>').join('')};if(Object.hasOwn(serviceQuestions,category))cat.value=category;cat.onchange=update;update()}
+function post({group,trade} = {}) {
+  form('<h2>Request a service</h2><p>Keep private contact details and exact addresses out of your public request.</p>'+
+    '<label for="requestGroup">Category</label><select id="requestGroup" required><option value="">Choose a category</option>'+
+    Object.entries(serviceGroups).map(([key,value])=>'<option value="'+key+'">'+esc(value.label)+'</option>').join('')+'</select>'+
+    '<label for="requestCategory">Trade or service</label><select name="category" id="requestCategory" required></select>'+
+    '<img id="requestTradePhoto" class="request-trade-photo" alt="" hidden>'+
+    '<label for="requestType">Specific job</label><select name="workType" id="requestType" required></select>'+
+    '<label>When do you need it?</label><select name="urgency"><option>Flexible</option><option>Today</option><option>This week</option><option>Within a month</option></select>'+
+    '<label>Region</label><select name="region" required>'+regionOptions()+'</select><label>Town or city</label><input name="city" maxlength="75" required>'+
+    '<label>Short title</label><input name="title" maxlength="120" required><label>Estimated budget (GHS)</label><input name="budget" type="number" min="1" step=".01" required>'+
+    '<label>Additional details</label><textarea name="description" maxlength="1600" required></textarea>'+
+    '<label>Preferred completion date (optional)</label><input name="deadline" type="date">', async data => {
+      const {deadline,workType,urgency,region,...job} = data;
+      if (!Object.hasOwn(serviceQuestions,job.category) || !serviceQuestions[job.category].includes(workType)) throw Error('Choose a valid trade and specific job.');
+      if (!job.city.trim()) throw Error('Enter a town or city.');
+      checkContact(job.title+' '+job.description+' '+job.city);
+      const budget = Number(job.budget);
+      if (!Number.isFinite(budget) || budget <= 0) throw Error('Enter a valid budget.');
+      await req('/rest/v1/jobs','POST',{...job,region,city:job.city.trim()+', '+region,
+        description:'Service type: '+workType+'\nTiming: '+urgency+'\n'+job.description+(deadline?'\nPreferred completion: '+deadline:''),
+        budget,customer_id:session.user.id});
+      await board({requestPosted:true});
+    });
+  const groupField = document.getElementById('requestGroup');
+  const tradeField = document.getElementById('requestCategory');
+  const jobField = document.getElementById('requestType');
+  const photo = document.getElementById('requestTradePhoto');
+  const updateJobs = () => {
+    const trade = tradeField.value;
+    const choices = serviceQuestions[trade] || [];
+    photo.hidden = trade !== 'carpentry' && trade !== 'masonry';
+    if (!photo.hidden) photo.src = trade+'.webp';
+    jobField.disabled = !choices.length;
+    jobField.innerHTML = '<option value="">Choose a specific job</option>'+
+      choices.map(value=>'<option>'+esc(value)+'</option>').join('');
+  };
+  const updateTrades = selected => {
+    const trades = serviceGroups[groupField.value]?.trades || [];
+    tradeField.disabled = !trades.length;
+    tradeField.innerHTML = '<option value="">Choose a trade or service</option>'+trades.map(tradeOption).join('');
+    if (trades.includes(selected)) tradeField.value = selected;
+    else if (trades.length === 1) tradeField.value = trades[0];
+    updateJobs();
+  };
+  groupField.value = group || Object.keys(serviceGroups).find(key=>serviceGroups[key].trades.includes(trade)) || '';
+  groupField.onchange = () => updateTrades();
+  tradeField.onchange = updateJobs;
+  updateTrades(trade);
+}
 const ghanaRegions = ['Greater Accra','Ashanti','Central','Eastern','Western','Western North','Volta','Oti','Northern','Savannah','North East','Upper East','Upper West','Bono','Bono East','Ahafo'];
 const regionOptions = selected => ghanaRegions.map(region =>
   '<option'+(region === selected ? ' selected' : '')+'>'+esc(region)+'</option>').join('');
@@ -194,11 +258,14 @@ async function pro() {
     const locked = profile?.verified || request?.status === 'pending';
     form('<h2>'+ (profile ? 'Edit professional profile' : 'Become a FixAm professional')+'</h2>'+
       '<p>Set up your public service profile. Professional approval is required before sending quotations.</p>'+
-      (locked ? '<p>Profile type, company name and category are locked during and after review.</p>' : '')+
+      (locked ? '<p>Profile type, company name and trades are locked during and after review.</p>' : '')+
       '<label for="providerType">Profile type</label><select id="providerType" name="provider_type" '+(locked?'disabled':'')+'>'+
       '<option value="individual">Individual professional</option><option value="company" '+(profile?.provider_type==='company'?'selected':'')+'>Company</option></select>'+
       '<div id="companyField"><label for="companyName">Public company name</label><input id="companyName" name="business_name" maxlength="120" value="'+esc(profile?.business_name)+'" '+(locked?'disabled':'')+'></div>'+
-      '<label for="professionalCategory">Service category</label><select id="professionalCategory" name="category" '+(locked?'disabled':'')+'>'+opts+'</select>'+
+      '<label for="professionalCategory">Primary trade</label><select id="professionalCategory" name="category" '+(locked?'disabled':'')+'>'+opts+'</select>'+
+      '<details id="extraTrades"><summary>Additional trades</summary><p>Choose up to four additional trades.</p>'+
+      Object.entries(serviceCatalogue).map(([slug,[label]])=>'<label><input type="checkbox" value="'+slug+'" '+
+        (profile?.additional_trades?.includes(slug)?'checked ':'')+(locked?'disabled':'')+'> '+esc(label)+'</label>').join('')+'</details>'+
       '<label for="professionalBio">Experience</label><textarea id="professionalBio" name="bio" maxlength="1600" required>'+esc(profile?.bio)+'</textarea>'+
       '<label for="coverageRegion">Service region</label><select id="coverageRegion" name="service_region" required><option value="">Choose a Ghana region</option>'+regionOptions(profile?.service_region)+'</select>'+
       '<label for="coverageTowns">Towns or cities served</label><textarea id="coverageTowns" name="service_towns" maxlength="1150" placeholder="Separate towns with commas or new lines">'+esc(profile?.service_towns.join(', '))+'</textarea>'+
@@ -211,7 +278,10 @@ async function pro() {
       if (!locked) {
         const business = data.provider_type === 'company' ? data.business_name.trim() : null;
         if (data.provider_type === 'company' && !business) throw Error('Enter your company name.');
-        Object.assign(updates, {category:data.category, provider_type:data.provider_type, business_name:business});
+        const additional_trades = [...document.querySelectorAll('#extraTrades input:checked')].map(input=>input.value)
+          .filter(trade=>trade !== data.category);
+        if (additional_trades.length > 4) throw Error('Choose up to four additional trades.');
+        Object.assign(updates, {category:data.category, additional_trades, provider_type:data.provider_type, business_name:business});
       }
       checkContact([updates.bio, updates.business_name, ...towns].join(' '));
       await req('/rest/v1/professionals'+(profile?'?user_id=eq.'+session.user.id:''), profile?'PATCH':'POST',
@@ -343,7 +413,7 @@ async function board({requestPosted = false} = {}) {
           <div class="dash-card-heading"><h2 id="jobHeading">Jobs</h2><span id="jobCount" role="status"></span></div>
           <div class="dash-filters">
             <div><label for="searchJobs">Search jobs</label><input id="searchJobs" placeholder="Job title or town"></div>
-            <div><label for="filterCategory">Category</label><select id="filterCategory"><option value="">All categories</option>${opts}</select></div>
+            <div><label for="filterCategory">Category</label><select id="filterCategory"><option value="">All trades</option>${opts}</select></div>
             <div><label for="filterScope">View</label><select id="filterScope">
               <option value="all">All accessible jobs</option><option value="mine">My requests</option>
               <option value="assigned">My assigned work</option><option value="open">Open jobs</option>
@@ -365,7 +435,7 @@ async function board({requestPosted = false} = {}) {
         coverage: job => {
           const {region,town} = jobLocation(job);
           return professional && job.status === 'open' && job.customer_id !== userId
-            && job.category === professional.category && coversLocation(professional,region,town);
+            && tradesFor(professional).includes(job.category) && coversLocation(professional,region,town);
         }
       };
       const rows = jobs.filter(job => (!category || job.category === category)
@@ -537,19 +607,19 @@ function reviewTask(id,worker){form('<h2>Review completed work</h2><label>Rating
 
 async function portfolio(){try{const p=await req('/rest/v1/professionals?user_id=eq.'+session.user.id);if(!p.length){show('<h2>My portfolio</h2><p>Create a professional profile first.</p><button onclick="pro()">Create profile</button>');return}const rows=await req('/rest/v1/portfolios?worker_id=eq.'+session.user.id+'&order=created_at.desc');show('<h2>My portfolio</h2><p>Showcase your experience. Do not include customer names, addresses or private details.</p><button onclick="addPortfolio()">Add project</button><button onclick="ready(board)">Dashboard</button>'+rows.map(r=>'<div class="job"><strong>'+esc(r.title)+'</strong><p>'+esc(r.description)+'</p></div>').join(''))}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
 function addPortfolio(){form('<h2>Add previous work</h2><label>Project title</label><input name="title" maxlength="120" required><label>Work completed</label><textarea name="description" maxlength="2000" required></textarea>',async d=>{await req('/rest/v1/portfolios','POST',{...d,worker_id:session.user.id});await portfolio()})}
-async function directory(job){try{const rows=await req('/rest/v1/professionals?verified=eq.true&limit=100');const reviews=await req('/rest/v1/reviews?select=worker_id,rating&limit=1000');const stats=new Map();for(const r of reviews){const v=stats.get(r.worker_id)||{sum:0,count:0};v.sum+=Number(r.rating);v.count++;stats.set(r.worker_id,v)}show('<h2>Find a FixAm professional</h2><p>Compare approved service providers by category, experience and available completed-job reviews. Approval does not guarantee workmanship.</p><button onclick="ready(board)">Dashboard</button><label>Service category</label><select id="directoryCategory"><option value="">All categories</option>'+opts+'</select><label for="directoryRegion">Service region</label><select id="directoryRegion"><option value="">All regions</option>'+regionOptions()+'</select><label for="directoryTown">Town or city</label><input id="directoryTown" maxlength="75" placeholder="Choose a region first"><label>Search name, skills or experience</label><input id="directorySearch" placeholder="e.g. installation"><label>Sort by</label><select id="directorySort"><option value="default">Default</option><option value="rating">Highest reviewed rating</option><option value="count">Most reviews</option></select><p id="directoryCount" role="status"></p><div id="directoryResults"></div>');const render=()=>{const cat=document.getElementById('directoryCategory').value,q=document.getElementById('directorySearch').value.trim().toLowerCase(),sort=document.getElementById('directorySort').value;const region=document.getElementById('directoryRegion').value,town=document.getElementById('directoryTown').value;
+async function directory(job){try{const rows=await req('/rest/v1/professionals?verified=eq.true&limit=100');const reviews=await req('/rest/v1/reviews?select=worker_id,rating&limit=1000');const stats=new Map();for(const r of reviews){const v=stats.get(r.worker_id)||{sum:0,count:0};v.sum+=Number(r.rating);v.count++;stats.set(r.worker_id,v)}show('<h2>Find a FixAm professional</h2><p>Compare approved service providers by category, experience and available completed-job reviews. Approval does not guarantee workmanship.</p><button onclick="ready(board)">Dashboard</button><label>Service category</label><select id="directoryCategory"><option value="">All trades</option>'+opts+'</select><label for="directoryRegion">Service region</label><select id="directoryRegion"><option value="">All regions</option>'+regionOptions()+'</select><label for="directoryTown">Town or city</label><input id="directoryTown" maxlength="75" placeholder="Choose a region first"><label>Search name, skills or experience</label><input id="directorySearch" placeholder="e.g. installation"><label>Sort by</label><select id="directorySort"><option value="default">Default</option><option value="rating">Highest reviewed rating</option><option value="count">Most reviews</option></select><p id="directoryCount" role="status"></p><div id="directoryResults"></div>');const render=()=>{const cat=document.getElementById('directoryCategory').value,q=document.getElementById('directorySearch').value.trim().toLowerCase(),sort=document.getElementById('directorySort').value;const region=document.getElementById('directoryRegion').value,town=document.getElementById('directoryTown').value;
 const townInput=document.getElementById('directoryTown');
 townInput.disabled=!region;
 if(!region)townInput.value='';
-const filtered=rows.filter(r=>(!cat||r.category===cat)&&(!q||(providerTitle(r)+' '+categoryLabel(r.category)+' '+r.category+' '+(r.bio||'')).toLowerCase().includes(q))&&
-  (!region||coversLocation(r,region,town)));const score=r=>{const v=stats.get(r.user_id);return v?v.sum/v.count:0};if(sort==='rating')filtered.sort((a,b)=>score(b)-score(a));if(sort==='count')filtered.sort((a,b)=>(stats.get(b.user_id)?.count||0)-(stats.get(a.user_id)?.count||0));document.getElementById('directoryCount').textContent=filtered.length+' matching professionals (up to 100 loaded)';document.getElementById('directoryResults').innerHTML=filtered.map(r=>'<div class="job"><strong>'+esc(providerTitle(r))+'</strong><p>Approved '+esc(r.provider_type)+' · '+esc(categoryLabel(r.category))+'</p><p>'+esc(coverageLabel(r))+'</p><p>'+esc(r.bio||'')+'</p><p>'+(stats.has(r.user_id)?score(r).toFixed(1)+' / 5 · '+stats.get(r.user_id).count+' loaded reviews':'No reviews in loaded results')+'</p><button onclick="professionalDetail(\''+esc(r.user_id)+'\')">View portfolio and reviews</button></div>').join('')||'<p>No matching approved professionals. Try another category or post a task.</p><button onclick="ready(post)">Post a task</button>'};if(job){
+const filtered=rows.filter(r=>(!cat||tradesFor(r).includes(cat))&&(!q||(providerTitle(r)+' '+tradeLabels(r)+' '+tradesFor(r).join(' ')+' '+(r.bio||'')).toLowerCase().includes(q))&&
+  (!region||coversLocation(r,region,town)));const score=r=>{const v=stats.get(r.user_id);return v?v.sum/v.count:0};if(sort==='rating')filtered.sort((a,b)=>score(b)-score(a));if(sort==='count')filtered.sort((a,b)=>(stats.get(b.user_id)?.count||0)-(stats.get(a.user_id)?.count||0));document.getElementById('directoryCount').textContent=filtered.length+' matching professionals (up to 100 loaded)';document.getElementById('directoryResults').innerHTML=filtered.map(r=>'<div class="job"><strong>'+esc(providerTitle(r))+'</strong><p>Approved '+esc(r.provider_type)+' · '+esc(tradeLabels(r))+'</p><p>'+esc(coverageLabel(r))+'</p><p>'+esc(r.bio||'')+'</p><p>'+(stats.has(r.user_id)?score(r).toFixed(1)+' / 5 · '+stats.get(r.user_id).count+' loaded reviews':'No reviews in loaded results')+'</p><button onclick="professionalDetail(\''+esc(r.user_id)+'\')">View portfolio and reviews</button></div>').join('')||'<p>No matching approved professionals. Try another category or post a task.</p><button onclick="ready(post)">Post a task</button>'};if(job){
 const {region,town}=jobLocation(job);
 document.getElementById('directoryCategory').value=job.category;
 document.getElementById('directoryRegion').value=region;
 document.getElementById('directoryTown').value=region?town:'';
 }
 for(const id of ['directoryCategory','directorySearch','directorySort','directoryRegion','directoryTown'])document.getElementById(id).oninput=render;render()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
-async function professionalDetail(id){try{if(!/^[0-9a-f-]{36}$/i.test(id))throw Error('Invalid profile');const p=await req('/rest/v1/professionals?user_id=eq.'+id+'&verified=eq.true');if(!p.length)throw Error('Profile unavailable');const work=await req('/rest/v1/portfolios?worker_id=eq.'+id+'&order=created_at.desc');const reviews=await req('/rest/v1/reviews?worker_id=eq.'+id+'&order=created_at.desc');show('<h2>'+esc(providerTitle(p[0]))+'</h2><p>Approved '+esc(p[0].provider_type)+' · '+esc(categoryLabel(p[0].category))+'</p><p>'+esc(coverageLabel(p[0]))+'</p><p>'+esc(p[0].bio)+'</p><button onclick="directory()">Back to professionals</button><h3>Previous work</h3>'+(work.map(r=>'<div class="job"><strong>'+esc(r.title)+'</strong><p>'+esc(r.description)+'</p></div>').join('')||'<p>No portfolio entries yet.</p>')+'<h3>Completed-job reviews</h3>'+(reviews.map(r=>'<div class="job"><strong>'+esc(r.rating)+'/5</strong><p>'+esc(r.body)+'</p></div>').join('')||'<p>No reviews yet.</p>'))}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="directory()">Back</button>')}}
+async function professionalDetail(id){try{if(!/^[0-9a-f-]{36}$/i.test(id))throw Error('Invalid profile');const p=await req('/rest/v1/professionals?user_id=eq.'+id+'&verified=eq.true');if(!p.length)throw Error('Profile unavailable');const work=await req('/rest/v1/portfolios?worker_id=eq.'+id+'&order=created_at.desc');const reviews=await req('/rest/v1/reviews?worker_id=eq.'+id+'&order=created_at.desc');show('<h2>'+esc(providerTitle(p[0]))+'</h2><p>Approved '+esc(p[0].provider_type)+' · '+esc(tradeLabels(p[0]))+'</p><p>'+esc(coverageLabel(p[0]))+'</p><p>'+esc(p[0].bio)+'</p><button onclick="directory()">Back to professionals</button><h3>Previous work</h3>'+(work.map(r=>'<div class="job"><strong>'+esc(r.title)+'</strong><p>'+esc(r.description)+'</p></div>').join('')||'<p>No portfolio entries yet.</p>')+'<h3>Completed-job reviews</h3>'+(reviews.map(r=>'<div class="job"><strong>'+esc(r.rating)+'/5</strong><p>'+esc(r.body)+'</p></div>').join('')||'<p>No reviews yet.</p>'))}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="directory()">Back</button>')}}
 
 
 async function adminReview() {
@@ -572,7 +642,7 @@ async function inspectVerification(id) {
     ]);
     if (!profile) throw Error('Professional profile unavailable.');
     const evidence = Object.entries(evidenceTypes(profile));
-    show('<h2>'+esc(providerTitle(profile))+'</h2><p>'+esc(profile.provider_type)+' · '+esc(categoryLabel(profile.category))+
+    show('<h2>'+esc(providerTitle(profile))+'</h2><p>'+esc(profile.provider_type)+' · '+esc(tradeLabels(profile))+
       '</p><p>'+esc(coverageLabel(profile))+'</p><p>'+esc(profile.bio)+'</p>'+
       evidence.map(([name,label])=>files.has(name)?
         '<p><button id="evidence-'+name+'">Download '+esc(label)+'</button></p>':

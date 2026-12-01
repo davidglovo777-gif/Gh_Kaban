@@ -340,6 +340,7 @@ function editContactPhone(current) {
 }
 
 function jobStatusLabel(job, isCustomer) {
+  if (job.safety_hold) return 'On hold for safety review';
   if (job.status === 'open') return isCustomer ? 'Open for quotes' : 'Open';
   if (job.status === 'assigned') return 'Professional hired';
   if (job.status === 'completed') return 'Completed';
@@ -390,6 +391,7 @@ async function board({requestPosted = false} = {}) {
                 <button type="button" onclick="customerVerification()">Contact &amp; verification</button>
                 <button type="button" onclick="customerIdentity()">Customer ID verification</button>
                 <button type="button" onclick="adminReview()">Review portal</button>
+                <button type="button" onclick="safetyReports()">Trust &amp; Safety</button>
                 <button type="button" onclick="signOut()">Sign out</button>
               </div>
             </details>
@@ -621,7 +623,7 @@ async function taskDetail(id) {
       req('/rest/v1/assignments?job_id=eq.'+id),
       owner ? null : myProfessional()
     ]);
-    const open = job.status === 'open';
+    const open = job.status === 'open' && !job.safety_hold;
     const assignment = assignments[0];
     const verificationPrompt = owner && open && offers.length
       ? customerQuoteVerification((await myCustomerIdentity())?.status) : null;
@@ -633,14 +635,16 @@ async function taskDetail(id) {
     if (owner && open && jobLocation(job).region) {
       html += ' <button id="taskProfessionals">Find professionals for this task</button>';
     }
+    if (job.safety_hold) html += '<p class="notice">This request is paused. You can still report a problem.</p>';
+    if (assignment || !owner) html += ` <button onclick="reportSafety('${id}')">Report a problem</button>`;
     if (assignment) {
       if (!owner && assignment.customer_identity_verified) html += '<p><strong>Verified customer</strong></p>';
       html += `<h3>Booking</h3><p>Agreed price: GHS ${esc(assignment.agreed_price)}</p>
         <button onclick="chatTask('${id}')">Private messages</button>`;
-      if (owner && job.status === 'assigned') {
+      if (owner && job.status === 'assigned' && !job.safety_hold) {
         html += ` <button onclick="finishTask('${id}')">Mark completed</button>`;
       }
-      if (owner && job.status === 'completed') {
+      if (owner && job.status === 'completed' && !job.safety_hold) {
         const [review] = await req('/rest/v1/reviews?job_id=eq.'+id);
         html += review ? '<p>Review submitted: '+esc(review.rating)+'/5</p>'
           : ` <button onclick="reviewTask('${id}','${esc(assignment.worker_id)}')">Leave a review</button>`;
@@ -655,6 +659,7 @@ async function taskDetail(id) {
     for (const offer of offers) {
       html += `<div class="job">GHS ${esc(offer.price)}<p>${esc(offer.message)}</p>`;
       if (owner && open && !verificationPrompt) html += `<button onclick="acceptQuote('${esc(offer.id)}','${id}')">Accept quotation</button>`;
+      if (owner) html += ` <button onclick="reportSafety('${id}','${esc(offer.id)}')">Report quote</button>`;
       html += '</div>';
     }
     if (!owner && open && professional?.verified && !offers.length) {
@@ -690,6 +695,72 @@ document.getElementById('directoryTown').value=region?town:'';
 for(const id of ['directoryCategory','directorySearch','directorySort','directoryRegion','directoryTown'])document.getElementById(id).oninput=render;render()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
 async function professionalDetail(id){try{if(!/^[0-9a-f-]{36}$/i.test(id))throw Error('Invalid profile');const p=await req('/rest/v1/professionals?user_id=eq.'+id+'&verified=eq.true');if(!p.length)throw Error('Profile unavailable');const work=await req('/rest/v1/portfolios?worker_id=eq.'+id+'&order=created_at.desc');const reviews=await req('/rest/v1/reviews?worker_id=eq.'+id+'&order=created_at.desc');show('<h2>'+esc(providerTitle(p[0]))+'</h2><p>Approved '+esc(p[0].provider_type)+' · '+esc(tradeLabels(p[0]))+'</p><p>'+esc(coverageLabel(p[0]))+'</p><p>'+esc(p[0].bio)+'</p><button onclick="directory()">Back to professionals</button><h3>Previous work</h3>'+(work.map(r=>'<div class="job"><strong>'+esc(r.title)+'</strong><p>'+esc(r.description)+'</p></div>').join('')||'<p>No portfolio entries yet.</p>')+'<h3>Completed-job reviews</h3>'+(reviews.map(r=>'<div class="job"><strong>'+esc(r.rating)+'/5</strong><p>'+esc(r.body)+'</p></div>').join('')||'<p>No reviews yet.</p>'))}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="directory()">Back</button>')}}
 
+
+const safetyKinds = {suspected_fraud:'Suspected fraud',harassment:'Harassment',unsafe_work:'Unsafe work',other:'Other concern'};
+const safetyActions = {hold:'Hold request or booking',release:'Release hold',suspend:'Suspend reported account',
+  restore:'Restore reported account',close:'Close report',escalation_recorded:'Record external escalation'};
+
+function reportSafety(jobId, offerId = null) {
+  form('<h2>Report a problem</h2><p>For immediate danger in Ghana, call <a href="tel:191">191</a>.</p>'+
+    '<label for="safetyKind">Concern</label><select id="safetyKind" name="kind" required>'+
+    Object.entries(safetyKinds).map(([key,label])=>'<option value="'+key+'">'+esc(label)+'</option>').join('')+'</select>'+
+    '<label for="safetyDetails">What happened?</label><textarea id="safetyDetails" name="details" maxlength="2000" required></textarea>'+
+    '<p>Leave out ID numbers, passwords and payment details.</p><label><input name="urgent" type="checkbox"> Urgent</label>'+
+    '<button type="button" id="reportBack">Back to request</button>',async data=>{
+      await req('/rest/v1/rpc/report_safety_issue','POST',{
+        p_job:jobId,p_offer:offerId,p_kind:data.kind,p_details:data.details,p_urgent:data.urgent==='on'
+      });
+      show('<h2>Report received</h2><p>FixAm will review your report. You can check its status under Trust &amp; Safety.</p>'+
+        '<button type="button" id="reportBack">Back to request</button>');
+      document.getElementById('reportBack').onclick=()=>taskDetail(jobId);
+    });
+  document.getElementById('reportBack').onclick=()=>taskDetail(jobId);
+}
+
+async function safetyReports() {
+  try {
+    const [admin,reports] = await Promise.all([
+      req('/rest/v1/rpc/safety_access','POST',{}),
+      req('/rest/v1/safety_reports?order=urgent.desc,created_at.desc&limit=100')
+    ]);
+    show('<h2>Trust &amp; Safety</h2><button onclick="ready(board)">Dashboard</button>'+
+      '<h3>'+(admin?'Safety queue':'My reports')+'</h3>'+
+      (reports.map(report=>'<article class="job"><strong>'+esc(safetyKinds[report.kind])+'</strong><p>'+
+        (report.urgent?'Urgent · ':'')+(report.status==='open'?'Open':'Closed')+
+        '</p><p>'+esc(report.details)+'</p>'+
+        (admin?'<button type="button" data-safety-report="'+esc(report.id)+'">Open case</button>':'')+'</article>').join('')
+        || '<p>No reports yet.</p>'));
+    for (const button of content.querySelectorAll('[data-safety-report]')) {
+      button.onclick=()=>openSafetyCase(button.dataset.safetyReport);
+    }
+  } catch (error) { show('<p role="alert">'+esc(error.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
+}
+
+async function openSafetyCase(id) {
+  try {
+    if (!await req('/rest/v1/rpc/safety_access','POST',{})) throw Error('Safety administrator required');
+    const [reports,history] = await Promise.all([
+      req('/rest/v1/safety_reports?id=eq.'+encodeURIComponent(id)),
+      req('/rest/v1/safety_audit?report_id=eq.'+encodeURIComponent(id)+'&order=created_at.desc')
+    ]);
+    const [report] = reports;
+    if (!report) throw Error('Report unavailable');
+    form('<h2>'+esc(safetyKinds[report.kind])+'</h2><p>'+esc(report.details)+'</p>'+
+      '<p>Request '+esc(report.job_id)+(report.offer_id?' · Quote '+esc(report.offer_id):'')+'</p>'+
+      '<p>Reported account '+esc(report.reported_id)+'</p>'+
+      '<label for="safetyAction">Action</label><select id="safetyAction" name="action" required><option value="">Choose an action</option>'+
+      Object.entries(safetyActions).map(([key,label])=>'<option value="'+key+'">'+esc(label)+'</option>').join('')+'</select>'+
+      '<label for="safetyReason">Reason or external reference</label><textarea id="safetyReason" name="reason" maxlength="1000" required></textarea>'+
+      '<p>For cyber fraud, use Ghana’s Cyber Security Authority at <a href="tel:292">292</a>. For immediate danger, call Ghana Police at <a href="tel:191">191</a>. Recording an escalation logs your action in FixAm.</p>'+
+      '<button type="button" onclick="safetyReports()">Back to reports</button>',async data=>{
+        await req('/rest/v1/rpc/safety_decision','POST',{p_report:id,p_action:data.action,p_reason:data.reason});
+        await openSafetyCase(id);
+      });
+    content.insertAdjacentHTML('beforeend','<h3>Audit history</h3>'+
+      (history.map(entry=>'<article class="job"><strong>'+esc(safetyActions[entry.action])+'</strong><p>'+
+        esc(entry.reason)+'</p><p>'+esc(entry.created_at)+' · '+esc(entry.actor_id)+'</p></article>').join('')||'<p>No actions recorded.</p>'));
+  } catch (error) { show('<p role="alert">'+esc(error.message)+'</p><button onclick="safetyReports()">Back to reports</button>'); }
+}
 
 async function adminReview() {
   try {

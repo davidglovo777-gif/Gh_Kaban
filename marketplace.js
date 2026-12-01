@@ -168,8 +168,18 @@ for (const [group,{label,photo:index}] of Object.entries(serviceGroups)) {
   name.className = 'tile-name';
   name.textContent = label;
   tile.append(photo,name);
-  tile.onclick = () => ready(() => post({group}));
+  tile.onclick = () => browseTrades(group);
   document.getElementById('categories').append(tile);
+}
+
+function browseTrades(group) {
+  const {label,trades} = serviceGroups[group];
+  show('<h2>'+esc(label)+'</h2><div class="trade-list">'+trades.map(trade=>
+    '<button type="button" data-trade="'+trade+'"><strong>'+esc(categoryLabel(trade))+'</strong><span>'+
+    serviceQuestions[trade].slice(0,2).map(esc).join(' · ')+'</span></button>').join('')+'</div>');
+  for (const button of content.querySelectorAll('[data-trade]')) {
+    button.onclick = () => ready(() => post({group,trade:button.dataset.trade}));
+  }
 }
 
 function checkContact(s){if(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(s)||/(?:https?:\/\/|www\.|wa\.me\/|t\.me\/|whatsapp\.com|telegram\.me)/i.test(s)||/(?:^|[^\d])(?:\+?233[\s().-]*|0)[235][\s().-]*\d(?:[\s().-]*\d){7}(?!\d)/.test(s))throw Error('Please remove phone numbers, email addresses or external links and keep communication inside FixAm.');}

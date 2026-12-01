@@ -21,7 +21,7 @@ class FixAmVoiceEngine {
  async offer(){const pc=this.pc;await pc.setLocalDescription(await pc.createOffer());await this.send('offer',pc.localDescription.toJSON())}
  async receive(kind,data){
  const pc=this.pc;if(this.closed||!pc)return;
- if(kind==='ice'){if(!pc.remoteDescription){if(this.pending.length<128)this.pending.push(data)}else await pc.addIceCandidate(data);return}
+ if(kind==='ice'){if(!pc.remoteDescription){if(this.pending.length>=128)throw Error('Too many pending ICE candidates');this.pending.push(data)}else await pc.addIceCandidate(data);return}
  if(kind==='end'){this.close('ended');return}
  if(!['offer','answer'].includes(kind)||data.type!==kind)throw Error('Invalid signal');
  await pc.setRemoteDescription(data);
@@ -30,5 +30,5 @@ class FixAmVoiceEngine {
  }
  mute(value){this.stream?.getAudioTracks().forEach(t=>t.enabled=!value)}
  close(reason='ended'){if(this.closed)return;this.closed=true;clearTimeout(this.timeout);this.stream?.getTracks().forEach(t=>t.stop());this.pc?.close();this.pending=[];this.onState(reason)}
- async hangup(){try{await this.send('end',{})}finally{this.close()}}
+ async hangup(){this.close();await this.send('end',{})}
 }

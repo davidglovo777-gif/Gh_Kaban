@@ -202,7 +202,9 @@ async function ready(next){if(!session?.access_token)return login(next);try{cons
   carpentry: ['Carpentry', ['Custom furniture','Doors and frames','Cabinetry and shelving','Woodwork repairs','Other']],
   masonry: ['Masonry', ['Blockwork and bricklaying','Plastering and rendering','Wall repairs','Other']],
   tiling: ['Tiling', ['Floor tiles','Wall tiles','Tile replacement','Regrouting','Other']],
-  makeup: ['Makeup artistry', ['Bridal makeup','Event makeup','Makeup lessons','Other']]
+  makeup: ['Makeup artistry', ['Bridal makeup','Event makeup','Makeup lessons','Other']],
+  'phone-repair': ['Phone repair', ['Screen replacement','Battery replacement','Charging port repair','Diagnostics','Other']],
+  'shoe-repair': ['Shoe repair', ['Sole replacement','Heel repair','Stitching and patching','Shoe restoration','Other']]
 };
 const serviceGroups = {
   building: {label:'Construction & renovation', photo:2, trades:['construction','masonry','tiling','carpentry','painting']},
@@ -210,9 +212,9 @@ const serviceGroups = {
   moving: {label:'Moving & delivery', photo:14, trades:['movers','delivery']},
   personal: {label:'Beauty & personal care', photo:8, trades:['beauty','makeup']},
   events: {label:'Events', photo:13, trades:['events']},
-  fashion: {label:'Fashion', photo:12, trades:['fashion']},
+  fashion: {label:'Fashion', photo:12, trades:['fashion','shoe-repair']},
   auto: {label:'Automotive', photo:9, trades:['auto']},
-  tech: {label:'Digital & IT', photo:7, trades:['it']},
+  tech: {label:'Digital & IT', photo:7, trades:['it','phone-repair']},
   learning: {label:'Education', photo:10, trades:['tutoring']}
 };
 const categoryLabel = slug => Object.hasOwn(serviceCatalogue, slug) ? serviceCatalogue[slug][0] : slug;

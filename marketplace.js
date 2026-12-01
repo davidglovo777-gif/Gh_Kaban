@@ -222,12 +222,29 @@ async function customerVerification() {
   try {
     await refreshSession();
     const user = await req('/auth/v1/user');
-    const phone = user.phone ? '<p>Phone: '+esc(user.phone.startsWith('+') ? user.phone : '+'+user.phone)+
+    const phone = user.phone ? '<p>Sign-in phone: '+esc(user.phone.startsWith('+') ? user.phone : '+'+user.phone)+
       (user.phone_confirmed_at ? ' · Confirmed' : ' · Confirmation pending')+'</p>' : '';
     const email = user.email ? '<p>Email: '+esc(user.email)+
       (user.email_confirmed_at ? ' · Confirmed' : ' · Confirmation pending')+'</p>' : '';
-    show('<h2>Customer verification</h2>'+phone+email+'<button onclick="ready(board)">Dashboard</button>');
+    const contact = user.user_metadata?.contact_phone || '';
+    show('<h2>Contact &amp; verification</h2>'+phone+email+
+      '<p>Private contact number: '+(contact ? esc(contact) : 'Not added')+'</p>'+
+      '<button id="editContactPhone">'+(contact ? 'Update phone number' : 'Add phone number')+'</button> '+
+      '<button onclick="ready(board)">Dashboard</button>');
+    document.getElementById('editContactPhone').onclick = () => editContactPhone(contact);
   } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
+}
+
+function editContactPhone(current) {
+  form('<h2>Private contact number</h2>'+
+    '<label for="contactPhone">Phone number</label><input id="contactPhone" name="phone" type="tel" autocomplete="tel" maxlength="25" required value="'+esc(current)+'">'+
+    '<button type="button" onclick="customerVerification()">Cancel</button>', async data => {
+      const contact_phone = registrationPhone(data.phone);
+      await refreshSession();
+      await req('/auth/v1/user','PUT',{data:{contact_phone}});
+      await customerVerification();
+    });
+  content.querySelector('button:last-of-type').textContent = 'Save phone number';
 }
 
 const dashboard = document.getElementById('dashboard');
@@ -271,7 +288,7 @@ async function board() {
             <details class="dash-account">
               <summary>Account</summary>
               <div class="dash-menu">
-                <button type="button" onclick="customerVerification()">Customer verification</button>
+                <button type="button" onclick="customerVerification()">Contact &amp; verification</button>
                 <button type="button" onclick="adminReview()">Review portal</button>
                 <button type="button" onclick="signOut()">Sign out</button>
               </div>

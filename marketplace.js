@@ -515,8 +515,10 @@ async function myCustomerIdentity() {
   return request;
 }
 
-async function customerIdentity() {
-  const back = '<button type="button" onclick="ready(board)">Dashboard</button>';
+async function customerIdentity(jobId) {
+  const back = jobId
+    ? `<button type="button" onclick="taskDetail('${esc(jobId)}')">Back to request</button>`
+    : '<button type="button" onclick="ready(board)">Dashboard</button>';
   try {
     const request = await myCustomerIdentity();
     const heading = '<h2>Customer ID verification</h2>';
@@ -534,7 +536,7 @@ async function customerIdentity() {
           const file = data.identity;
           if (!file?.size || file.size > 10485760 || !documentTypes.includes(file.type)) throw Error('Choose a PDF, JPEG or PNG file of up to 10 MB.');
           if (!(await evidenceFiles(request)).has('customer-identity')) await evidenceFile(request,'customer-identity',file);
-          await customerIdentity();
+          await customerIdentity(jobId);
         });
     } else {
       form(heading+(request?.status==='declined'?'<p>Declined. '+esc(request.decision_note)+'</p>':'')+
@@ -544,7 +546,7 @@ async function customerIdentity() {
           } catch (error) {
             if (!['pending','approved'].includes((await myCustomerIdentity())?.status)) throw error;
           }
-          await customerIdentity();
+          await customerIdentity(jobId);
         });
     }
   } catch (error) { show('<p role="alert">'+esc(error.message)+'</p>'+back); }
@@ -636,7 +638,7 @@ async function taskDetail(id) {
     }
     html += '<h3>Quotes'+(owner ? ' ('+offers.length+')' : '')+'</h3>';
     if (owner && open && !offers.length) html += '<p>No quotes yet. Check back here to compare and accept a quote.</p>';
-    if (needsIdentity) html += '<p>Verify your identity before accepting a quote.</p><button onclick="customerIdentity()">Verify my identity</button>';
+    if (needsIdentity) html += `<p>Verify your identity before accepting a quote.</p><button onclick="customerIdentity('${id}')">Verify my identity</button>`;
     for (const offer of offers) {
       html += `<div class="job">GHS ${esc(offer.price)}<p>${esc(offer.message)}</p>`;
       if (owner && open && !needsIdentity) html += `<button onclick="acceptQuote('${esc(offer.id)}','${id}')">Accept quotation</button>`;

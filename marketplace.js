@@ -113,33 +113,42 @@ function emailLogin(next, signInOnly = false) {
   updateMode();
 }
 async function ready(next){if(!session?.access_token)return login(next);try{const p=await req('/rest/v1/profiles?id=eq.'+session.user.id);if(!p.length)return form('<h2>Complete profile</h2><label>Name</label><input name="display_name" required><label>City</label><input name="city" maxlength="100" required>',async d=>{await req('/rest/v1/profiles','POST',{...d,id:session.user.id});await next()});await next()}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="saveSession(null);login()">Sign in again</button>')}}const serviceCatalogue = {
-  plumbing: ['Plumbing', '🔧', ['Leak or blockage','Installation','Water supply','Other']],
-  electrical: ['Electrical', '⚡', ['Power fault','Wiring','Lighting installation','Other']],
-  construction: ['Construction', '🧱', ['New construction','Renovation','Repairs','Other']],
-  appliances: ['Appliance repair', '🛠️', ['Diagnosis','Repair','Installation','Other']],
-  painting: ['Painting', '🎨', ['Interior','Exterior','Both','Other']],
-  cleaning: ['Cleaning', '🧹', ['Regular cleaning','Deep cleaning','Move-in or move-out','Other']],
-  delivery: ['Delivery', '🚚', ['Parcel','Furniture','Shopping','Other']],
-  it: ['Digital & IT', '💻', ['Computer repair','Network setup','Software support','Other']],
-  beauty: ['Beauty & makeup', '💄', ['Hair','Makeup','Nails','Other']],
-  auto: ['Auto repair', '🚗', ['Diagnostics','Maintenance','Repair','Other']],
-  tutoring: ['Tutoring', '📚', ['School subjects','Exam preparation','Skills training','Other']],
-  property: ['Property maintenance', '🏡', ['Inspection','Maintenance','Repairs','Other']],
-  fashion: ['Fashion design', '🧵', ['Custom clothing','Alterations','Bridal or occasion wear','Other']],
-  events: ['Event planning & decor', '🎉', ['Event planning','Event decor','Funeral arrangements','Other']],
-  movers: ['Movers', '📦', ['House move','Office move','Packing and unpacking','Other']],
-  handyman: ['Handyman services', '🛠️', ['Furniture assembly','Mounting and installation','Minor repairs','Other']]
+  plumbing: ['Plumbing', ['Leak or blockage','Installation','Water supply','Other']],
+  electrical: ['Electrical', ['Power fault','Wiring','Lighting installation','Other']],
+  construction: ['Construction', ['New construction','Renovation','Repairs','Other']],
+  appliances: ['Appliance repair', ['Diagnosis','Repair','Installation','Other']],
+  painting: ['Painting', ['Interior','Exterior','Both','Other']],
+  cleaning: ['Cleaning', ['Regular cleaning','Deep cleaning','Move-in or move-out','Other']],
+  delivery: ['Delivery', ['Parcel','Furniture','Shopping','Other']],
+  it: ['Digital & IT', ['Computer repair','Network setup','Software support','Other']],
+  beauty: ['Beauty & makeup', ['Hair','Makeup','Nails','Other']],
+  auto: ['Auto repair', ['Diagnostics','Maintenance','Repair','Other']],
+  tutoring: ['Tutoring', ['School subjects','Exam preparation','Skills training','Other']],
+  property: ['Property maintenance', ['Inspection','Maintenance','Repairs','Other']],
+  fashion: ['Fashion design', ['Custom clothing','Alterations','Bridal or occasion wear','Other']],
+  events: ['Event planning & decor', ['Event planning','Event decor','Funeral arrangements','Other']],
+  movers: ['Movers', ['House move','Office move','Packing and unpacking','Other']],
+  handyman: ['Handyman services', ['Furniture assembly','Mounting and installation','Minor repairs','Other']]
 };
 const categoryLabel = slug => Object.hasOwn(serviceCatalogue, slug) ? serviceCatalogue[slug][0] : slug;
 const opts = Object.entries(serviceCatalogue).map(([slug,[label]]) =>
   '<option value="'+slug+'">'+esc(label)+'</option>').join('');
-const serviceQuestions = Object.fromEntries(Object.entries(serviceCatalogue).map(([slug,[,,questions]]) => [slug,questions]));
+const serviceQuestions = Object.fromEntries(Object.entries(serviceCatalogue).map(([slug,[,questions]]) => [slug,questions]));
 
-for (const [slug,[label,icon]] of Object.entries(serviceCatalogue)) {
+// The photo grid follows the catalogue order, left to right in rows of four.
+for (const [index,[slug,[label]]] of Object.entries(serviceCatalogue).entries()) {
   const tile = document.createElement('button');
   tile.type = 'button';
   tile.className = 'tile';
-  tile.textContent = icon+' '+label;
+  const photo = document.createElement('span');
+  photo.className = 'tile-photo';
+  photo.setAttribute('aria-hidden','true');
+  photo.style.setProperty('--photo-x', (index % 4)*100/3+'%');
+  photo.style.setProperty('--photo-y', Math.floor(index/4)*100/3+'%');
+  const name = document.createElement('span');
+  name.className = 'tile-name';
+  name.textContent = label;
+  tile.append(photo,name);
   tile.onclick = () => ready(() => post(slug));
   document.getElementById('categories').append(tile);
 }

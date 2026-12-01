@@ -361,13 +361,15 @@ function showHome() {
 async function board({requestPosted = false} = {}) {
   try {
     const userId = session.user.id;
-    const [jobs, assignments, professional, profiles] = await Promise.all([
+    const [jobs, assignments, professional, profiles, roles] = await Promise.all([
       req('/rest/v1/jobs?order=created_at.desc&limit=100'),
       req('/rest/v1/assignments?worker_id=eq.'+userId),
       myProfessional(),
-      req('/rest/v1/profiles?id=eq.'+userId+'&select=display_name')
+      req('/rest/v1/profiles?id=eq.'+userId+'&select=display_name'),
+      req('/rest/v1/rpc/dashboard_staff_roles','POST',{})
     ]);
     if (session?.user.id !== userId) return;
+    const staff = roles.verification_admin || roles.safety_admin;
     const assigned = new Set(assignments.map(assignment => assignment.job_id));
     const firstName = profiles[0]?.display_name?.trim().split(/\s+/)[0];
     const status = professional?.verified ? 'Approved' : professional ? 'Approval required' : 'Profile setup';
@@ -390,8 +392,7 @@ async function board({requestPosted = false} = {}) {
               <div class="dash-menu">
                 <button type="button" onclick="customerVerification()">Contact &amp; verification</button>
                 <button type="button" onclick="customerIdentity()">Customer ID verification</button>
-                <button type="button" onclick="adminReview()">Review portal</button>
-                <button type="button" onclick="safetyReports()">Trust &amp; Safety</button>
+                ${roles.safety_admin ? '' : '<button type="button" onclick="safetyReports()">Trust &amp; Safety</button>'}
                 <button type="button" onclick="signOut()">Sign out</button>
               </div>
             </details>
@@ -401,10 +402,21 @@ async function board({requestPosted = false} = {}) {
       <main class="dash-wrap dash-main" aria-label="FixAm dashboard">
         <section class="dash-welcome">
           <div><h1 id="dashHeading" tabindex="-1">${firstName ? 'Welcome, '+esc(firstName) : 'Welcome to FixAm'}</h1>
-          <p>Find local help or manage the services you offer.</p></div>
-          <button type="button" class="dash-primary" onclick="post()">Request a service</button>
+          <p>${staff ? 'Open your review tools below.' : 'Find local help or manage the services you offer.'}</p></div>
+          ${staff ? '' : '<button type="button" class="dash-primary" onclick="post()">Request a service</button>'}
         </section>
         <div class="dash-cards">
+          ${staff ? `
+          ${roles.verification_admin ? `<section class="dash-card">
+            <h2>Identity verification</h2>
+            <p>Review customer and provider applications.</p>
+            <button type="button" class="dash-secondary" onclick="adminReview()">Review portal</button>
+          </section>` : ''}
+          ${roles.safety_admin ? `<section class="dash-card">
+            <h2>Trust &amp; Safety</h2>
+            <p>Review reports and manage holds and suspensions.</p>
+            <button type="button" class="dash-secondary" onclick="safetyReports()">Safety queue</button>
+          </section>` : ''}` : `
           <section class="dash-card">
             <h2>Find a professional</h2>
             <p>Browse approved providers and filter by service, region and town.</p>
@@ -419,7 +431,7 @@ async function board({requestPosted = false} = {}) {
               <button type="button" class="dash-secondary" onclick="pro()">${professional ? 'Edit profile' : 'Become a professional'}</button>
               ${professional ? '<button type="button" class="dash-quiet" onclick="verification()">Professional verification</button><button type="button" class="dash-quiet" onclick="portfolio()">Portfolio</button>' : ''}
             </div>
-          </section>
+          </section>`}
         </div>
         <section class="dash-card dash-jobs" aria-labelledby="jobHeading">
           ${requestPosted ? '<p id="requestPosted" class="notice" role="status" tabindex="-1">Request posted. You can track it under My requests.</p>' : ''}

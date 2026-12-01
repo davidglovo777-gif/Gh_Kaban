@@ -388,6 +388,7 @@ async function board({requestPosted = false} = {}) {
               <summary>Account</summary>
               <div class="dash-menu">
                 <button type="button" onclick="customerVerification()">Contact &amp; verification</button>
+                <button type="button" onclick="customerIdentity()">Customer ID verification</button>
                 <button type="button" onclick="adminReview()">Review portal</button>
                 <button type="button" onclick="signOut()">Sign out</button>
               </div>
@@ -483,7 +484,7 @@ async function board({requestPosted = false} = {}) {
   }
 }
 const evidenceBucket = '/storage/v1/object';
-const evidenceFolder = request => request.worker_id+'/'+request.id;
+const evidenceFolder = request => (request.customer_id || request.worker_id)+'/'+request.id;
 const evidenceTypes = profile => profile.provider_type === 'company'
   ? {identity:'Authorized representative’s government-issued ID', registration:'Company registration document'}
   : {identity:'Government-issued ID'};
@@ -507,6 +508,46 @@ async function evidenceFile(request, name, file) {
     throw Error(error?.message || 'Could not access the evidence file.');
   }
   return file ? undefined : response.blob();
+}
+
+async function myCustomerIdentity() {
+  const [request] = await req('/rest/v1/customer_verifications?customer_id=eq.'+session.user.id+'&order=submitted_at.desc&limit=1');
+  return request;
+}
+
+async function customerIdentity() {
+  const back = '<button type="button" onclick="ready(board)">Dashboard</button>';
+  try {
+    const request = await myCustomerIdentity();
+    const heading = '<h2>Customer ID verification</h2>';
+    if (request?.status === 'approved') {
+      show(heading+'<p>Verified. You can accept quotes and hire providers.</p>'+back);
+    } else if (request?.status === 'pending') {
+      if ((await evidenceFiles(request)).has('customer-identity')) {
+        show(heading+'<p>Your document is ready for review. Check back here for the decision.</p>'+back);
+        return;
+      }
+      form(heading+'<p>Upload a Ghana Card or passport. Only you and authorized FixAm reviewers can access the document.</p>'+
+        '<label for="customerIdFile">ID document (PDF, JPEG or PNG, up to 10 MB)</label>'+
+        '<input id="customerIdFile" type="file" name="identity" accept=".pdf,.jpg,.jpeg,.png" required>'+
+        '<label><input type="checkbox" required> I agree to share my ID with authorized FixAm reviewers.</label>'+back,async data=>{
+          const file = data.identity;
+          if (!file?.size || file.size > 10485760 || !documentTypes.includes(file.type)) throw Error('Choose a PDF, JPEG or PNG file of up to 10 MB.');
+          if (!(await evidenceFiles(request)).has('customer-identity')) await evidenceFile(request,'customer-identity',file);
+          await customerIdentity();
+        });
+    } else {
+      form(heading+(request?.status==='declined'?'<p>Declined. '+esc(request.decision_note)+'</p>':'')+
+        '<p>Verify your identity once before accepting your first quote. You can still post requests and receive quotes while you wait.</p>'+back,async ()=>{
+          try {
+            await req('/rest/v1/customer_verifications','POST',{customer_id:session.user.id});
+          } catch (error) {
+            if (!['pending','approved'].includes((await myCustomerIdentity())?.status)) throw error;
+          }
+          await customerIdentity();
+        });
+    }
+  } catch (error) { show('<p role="alert">'+esc(error.message)+'</p>'+back); }
 }
 
 async function verification() {
@@ -571,6 +612,7 @@ async function taskDetail(id) {
     ]);
     const open = job.status === 'open';
     const assignment = assignments[0];
+    const needsIdentity = owner && open && offers.length && (await myCustomerIdentity())?.status !== 'approved';
     const budget = job.budget === null ? 'Budget not specified' : 'Budget: GHS '+esc(job.budget);
     let html = `<h2>${esc(job.title)}</h2>
       <p><strong>${esc(jobStatusLabel(job,owner))}</strong> · ${esc(job.city)} · ${budget}</p>
@@ -580,6 +622,7 @@ async function taskDetail(id) {
       html += ' <button id="taskProfessionals">Find professionals for this task</button>';
     }
     if (assignment) {
+      if (!owner && assignment.customer_identity_verified) html += '<p><strong>Verified customer</strong></p>';
       html += `<h3>Booking</h3><p>Agreed price: GHS ${esc(assignment.agreed_price)}</p>
         <button onclick="chatTask('${id}')">Private messages</button>`;
       if (owner && job.status === 'assigned') {
@@ -593,9 +636,10 @@ async function taskDetail(id) {
     }
     html += '<h3>Quotes'+(owner ? ' ('+offers.length+')' : '')+'</h3>';
     if (owner && open && !offers.length) html += '<p>No quotes yet. Check back here to compare and accept a quote.</p>';
+    if (needsIdentity) html += '<p>Verify your identity before accepting a quote.</p><button onclick="customerIdentity()">Verify my identity</button>';
     for (const offer of offers) {
       html += `<div class="job">GHS ${esc(offer.price)}<p>${esc(offer.message)}</p>`;
-      if (owner && open) html += `<button onclick="acceptQuote('${esc(offer.id)}','${id}')">Accept quotation</button>`;
+      if (owner && open && !needsIdentity) html += `<button onclick="acceptQuote('${esc(offer.id)}','${id}')">Accept quotation</button>`;
       html += '</div>';
     }
     if (!owner && open && professional?.verified && !offers.length) {
@@ -634,26 +678,32 @@ async function professionalDetail(id){try{if(!/^[0-9a-f-]{36}$/i.test(id))throw 
 
 async function adminReview() {
   try {
-    const rows = await req('/rest/v1/verification_requests?status=eq.pending&order=submitted_at.asc');
+    const queues = await Promise.all(['verification_requests','customer_verifications'].map(table =>
+      req('/rest/v1/'+table+'?status=eq.pending&order=submitted_at.asc')));
+    const rows = queues.flat().sort((a,b)=>a.submitted_at.localeCompare(b.submitted_at));
     show('<h2>Verification review portal</h2><p>Review the evidence before recording a decision.</p>'+
       '<button onclick="ready(board)">Dashboard</button>'+
-      (rows.map(r=>'<div class="job"><p>Request '+esc(r.id)+'</p><p>Submitted '+esc(r.submitted_at)+
-        '</p><button onclick="inspectVerification(\''+esc(r.id)+'\')">Review application</button></div>').join('')||
+      (rows.map(r=>'<div class="job"><p>'+(r.customer_id?'Customer ID':'Professional')+' request '+esc(r.id)+'</p><p>Submitted '+esc(r.submitted_at)+
+        '</p><button onclick="inspectVerification(\''+esc(r.id)+'\','+Boolean(r.customer_id)+')">Review application</button></div>').join('')||
         '<p>No accessible pending requests.</p>'));
   } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
 }
 
-async function inspectVerification(id) {
+async function inspectVerification(id, customer = false) {
   try {
-    const [request] = await req('/rest/v1/verification_requests?id=eq.'+encodeURIComponent(id)+'&status=eq.pending');
+    const table = customer ? 'customer_verifications' : 'verification_requests';
+    const [request] = await req('/rest/v1/'+table+'?id=eq.'+encodeURIComponent(id)+'&status=eq.pending');
     if (!request) throw Error('Pending request not found.');
-    const [[profile],files] = await Promise.all([
-      req('/rest/v1/professionals?user_id=eq.'+request.worker_id), evidenceFiles(request)
+    const [profiles,files] = await Promise.all([
+      customer ? [] : req('/rest/v1/professionals?user_id=eq.'+request.worker_id), evidenceFiles(request)
     ]);
-    if (!profile) throw Error('Professional profile unavailable.');
-    const evidence = Object.entries(evidenceTypes(profile));
-    show('<h2>'+esc(providerTitle(profile))+'</h2><p>'+esc(profile.provider_type)+' · '+esc(tradeLabels(profile))+
-      '</p><p>'+esc(coverageLabel(profile))+'</p><p>'+esc(profile.bio)+'</p>'+
+    const [profile] = profiles;
+    if (!customer && !profile) throw Error('Professional profile unavailable.');
+    const evidence = customer ? [['customer-identity','customer ID document']] : Object.entries(evidenceTypes(profile));
+    const heading = customer ? '<h2>Customer ID verification</h2><p>Request '+esc(request.id)+'</p>'
+      : '<h2>'+esc(providerTitle(profile))+'</h2><p>'+esc(profile.provider_type)+' · '+esc(tradeLabels(profile))+
+        '</p><p>'+esc(coverageLabel(profile))+'</p><p>'+esc(profile.bio)+'</p>';
+    show(heading+
       evidence.map(([name,label])=>files.has(name)?
         '<p><button id="evidence-'+name+'">Download '+esc(label)+'</button></p>':
         '<p>Awaiting '+esc(label)+'</p>').join('')+
@@ -674,10 +724,10 @@ async function inspectVerification(id) {
         } catch (e) { document.getElementById('downloadError').textContent = e.message; }
       };
     }
-    document.getElementById('decideVerification').onclick = ()=>reviewDecision(id);
+    document.getElementById('decideVerification').onclick = ()=>reviewDecision(id,customer);
   } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="adminReview()">Back to requests</button>'); }
 }
-function reviewDecision(id){form('<h2>Record verification decision</h2><label>Decision</label><select name="decision"><option value="decline">Decline</option><option value="approve">Approve</option></select><label>Reason (do not include sensitive personal data)</label><textarea name="note" maxlength="1000" required></textarea><label><input type="checkbox" name="checked" required> I have independently reviewed the evidence and am authorized to make this decision.</label>',async d=>{await req('/rest/v1/rpc/review_verification','POST',{p_request:id,p_approve:d.decision==='approve',p_note:d.note});await adminReview()})}
+function reviewDecision(id,customer){form('<h2>Record verification decision</h2><label>Decision</label><select name="decision"><option value="decline">Decline</option><option value="approve">Approve</option></select><label>Reason (do not include sensitive personal data)</label><textarea name="note" maxlength="1000" required></textarea><label><input type="checkbox" name="checked" required> I have independently reviewed the evidence and am authorized to make this decision.</label>',async d=>{await req('/rest/v1/rpc/'+(customer?'review_customer_verification':'review_verification'),'POST',{p_request:id,p_approve:d.decision==='approve',p_note:d.note});await adminReview()})}
 
 async function callPreview(id){
  try{

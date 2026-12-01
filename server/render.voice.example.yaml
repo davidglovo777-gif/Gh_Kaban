@@ -1,0 +1,20 @@
+# FixAm experimental voice backend — deployment reference only
+# Do not deploy until TURN provider and secrets are configured.
+services:
+  - type: web
+    name: fixam-voice
+    runtime: node
+    plan: free
+    buildCommand: node --check server/start.mjs
+    startCommand: node server/start.mjs
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: TURN_SHARED_SECRET
+        sync: false
+      - key: TURN_URLS
+        sync: false

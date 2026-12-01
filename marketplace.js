@@ -22,8 +22,8 @@ async function callPreview(id){
  try{
  const rows=await req('/rest/v1/assignments?job_id=eq.'+encodeURIComponent(id));
  if(!rows.length)throw Error('Calling is restricted to assigned job participants.');
- show('<h2>FixAm voice calling — device test</h2><p>Test your microphone before calling becomes available. This test does not contact the other participant or record audio.</p><button id="micTest">Test microphone</button><p id="micStatus" role="status"></p><button id="callBack">Back to messages</button>');
- document.getElementById('callBack').onclick=()=>chatTask(id);
+ show('<h2>FixAm voice calling — device test</h2><p>Test your microphone before calling becomes available. This test does not contact the other participant or record audio.</p><button id="micTest">Test microphone</button><p id="micStatus" role="status"></p><button id="inviteCheck">Check test invitations</button><div id="inviteStatus" role="status"></div><button id="callBack">Back to messages</button>');
+ document.getElementById('callBack').onclick=()=>chatTask(id);document.getElementById('inviteCheck').onclick=()=>callInviteTest(id).catch(e=>{const el=document.getElementById('inviteStatus');if(el)el.textContent=e.message});
  document.getElementById('micTest').onclick=async()=>{
  const status=document.getElementById('micStatus');
  let stream;
@@ -32,4 +32,19 @@ async function callPreview(id){
  finally{stream?.getTracks().forEach(t=>t.stop())}
  };
  }catch(e){show('<p>'+esc(e.message)+'</p>')}
+}
+
+async function callInviteTest(job){
+ const user=session?.user?.id;
+ if(!user)throw Error('Sign in first.');
+ const path='/rest/v1/call_signals';
+ const send=(call,kind)=>req(path,'POST',{job_id:job,call_id:call,sender_id:user,kind,payload:{}});
+ const rows=await req(path+'?job_id=eq.'+encodeURIComponent(job)+'&created_at=gte.'+encodeURIComponent(new Date(Date.now()-60000).toISOString())+'&order=created_at.desc&limit=100');
+ const incoming=rows.find(r=>r.kind==='invite'&&r.sender_id!==user&&!rows.some(x=>x.call_id===r.call_id&&['accept','decline','end'].includes(x.kind)));
+ const status=document.getElementById('inviteStatus');
+ if(!status)return;
+ status.replaceChildren();
+ const add=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){status.textContent=e.message}finally{b.disabled=false}};status.append(b)};
+ if(incoming){status.append('Incoming test invitation. No audio will be connected. ');for(const kind of ['accept','decline'])add(kind,async()=>{await send(incoming.call_id,kind);status.textContent='Test invitation '+kind+' recorded.'})}
+ else{const own=rows.find(r=>r.kind==='invite'&&r.sender_id===user);if(own){const response=rows.find(r=>r.call_id===own.call_id&&r.sender_id!==user&&['accept','decline'].includes(r.kind));status.append(response?'Test response: '+response.kind:'Test invitation awaiting response.');}else add('Send test invitation',async()=>{await send(crypto.randomUUID(),'invite');status.textContent='Test invitation sent. Refresh to check response.'})}
 }

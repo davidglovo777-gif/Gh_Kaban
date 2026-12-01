@@ -269,10 +269,10 @@ async function pro() {
     form('<h2>'+ (profile ? 'Edit professional profile' : 'Become a FixAm professional')+'</h2>'+
       '<p>Set up your public service profile. Professional approval is required before sending quotations.</p>'+
       (locked ? '<p>Profile type, company name and trades are locked during and after review.</p>' : '')+
-      '<label for="providerType">Profile type</label><select id="providerType" name="provider_type" '+(locked?'disabled':'')+'>'+
+      '<label for="providerType">Profile type</label><select id="providerType" name="provider_type" required '+(locked?'disabled':'')+'>'+
       '<option value="individual">Individual professional</option><option value="company" '+(profile?.provider_type==='company'?'selected':'')+'>Company</option></select>'+
       '<div id="companyField"><label for="companyName">Public company name</label><input id="companyName" name="business_name" maxlength="120" value="'+esc(profile?.business_name)+'" '+(locked?'disabled':'')+'></div>'+
-      '<label for="professionalCategory">Primary trade</label><select id="professionalCategory" name="category" '+(locked?'disabled':'')+'>'+opts+'</select>'+
+      '<label for="professionalCategory">Primary trade</label><select id="professionalCategory" name="category" required '+(locked?'disabled':'')+'>'+opts+'</select>'+
       '<details id="extraTrades"><summary>Additional trades</summary><p>Choose up to four additional trades.</p>'+
       Object.entries(serviceCatalogue).map(([slug,[label]])=>'<label><input type="checkbox" value="'+slug+'" '+
         (profile?.additional_trades?.includes(slug)?'checked ':'')+(locked?'disabled':'')+'> '+esc(label)+'</label>').join('')+'</details>'+

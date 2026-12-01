@@ -247,6 +247,13 @@ function editContactPhone(current) {
   content.querySelector('button:last-of-type').textContent = 'Save phone number';
 }
 
+function jobStatusLabel(job, isCustomer) {
+  if (job.status === 'open') return isCustomer ? 'Open for quotes' : 'Open';
+  if (job.status === 'assigned') return 'Professional hired';
+  if (job.status === 'completed') return 'Completed';
+  return job.status;
+}
+
 const dashboard = document.getElementById('dashboard');
 const landing = document.getElementById('landing');
 
@@ -354,7 +361,7 @@ async function board({requestPosted = false} = {}) {
       document.getElementById('jobCount').textContent = rows.length+' '+(rows.length === 1 ? 'job' : 'jobs');
       document.getElementById('jobResults').innerHTML = rows.map(job => `
         <article class="dash-job">
-          <div><h3>${esc(job.title)}</h3><p>${esc(job.city)} · GHS ${esc(job.budget ?? '—')} · ${esc(job.status)}</p></div>
+          <div><h3>${esc(job.title)}</h3><p>${esc(job.city)} · GHS ${esc(job.budget ?? '—')} · ${esc(jobStatusLabel(job,job.customer_id === userId))}</p></div>
           <button type="button" class="dash-secondary" data-job-id="${esc(job.id)}">View job</button>
         </article>`).join('') || '<p class="dash-empty">No jobs match these filters.</p>';
     }
@@ -459,7 +466,56 @@ async function verification() {
       });
   } catch (e) { show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Dashboard</button>'); }
 }
-async function taskDetail(id){try{if(!/^[0-9a-f-]{36}$/i.test(id))throw Error('Invalid task');const [j]=await req('/rest/v1/jobs?id=eq.'+id);if(!j)throw Error('Task unavailable');const offers=await req('/rest/v1/offers?job_id=eq.'+id);const owner=j.customer_id===session.user.id;const pro=await req('/rest/v1/professionals?user_id=eq.'+session.user.id);let html='<h2>'+esc(j.title)+'</h2><p>'+esc(j.description)+'</p><p>GHS '+esc(j.budget)+' · '+esc(j.status)+'</p><button onclick="ready(board)">Back to tasks</button><h3>Quotations</h3>';if(owner&&jobLocation(j).region)html+='<button id="taskProfessionals">Find professionals for this task</button>';for(const o of offers){html+='<div class="job">GHS '+esc(o.price)+'<p>'+esc(o.message)+'</p>'+(owner&&j.status==='open'?'<button onclick="acceptQuote(\''+esc(o.id)+'\',\''+id+'\')">Accept quotation</button>':'')+'</div>'}if(!owner&&j.status==='open'&&pro[0]?.verified&&!offers.length)html+='<button onclick="quote(\''+id+'\')">Submit quotation</button>';if(owner&&j.status==='assigned')html+='<button onclick="finishTask(\''+id+'\')">Mark completed</button>';const assignments=await req('/rest/v1/assignments?job_id=eq.'+id);if(assignments.length){html+='<h3>Assigned work</h3><p>Agreed price: GHS '+esc(assignments[0].agreed_price)+'</p><button onclick="chatTask(\''+id+'\')">Private messages</button>';if(owner&&j.status==='completed'){const reviews=await req('/rest/v1/reviews?job_id=eq.'+id);html+=reviews.length?'<p>Review submitted: '+esc(reviews[0].rating)+'/5</p>':'<button onclick="reviewTask(\''+id+'\',\''+esc(assignments[0].worker_id)+'\')">Leave a review</button>'}}show(html);const match=document.getElementById('taskProfessionals');if(match)match.onclick=()=>directory(j)}catch(e){show('<p>'+esc(e.message)+'</p><button onclick="ready(board)">Back</button>')}}
+async function taskDetail(id) {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw Error('Invalid task');
+    const [job] = await req('/rest/v1/jobs?id=eq.'+id);
+    if (!job) throw Error('Task unavailable');
+    const owner = job.customer_id === session.user.id;
+    const [offers, assignments, professional] = await Promise.all([
+      req('/rest/v1/offers?job_id=eq.'+id),
+      req('/rest/v1/assignments?job_id=eq.'+id),
+      owner ? null : myProfessional()
+    ]);
+    const open = job.status === 'open';
+    const assignment = assignments[0];
+    const budget = job.budget === null ? 'Budget not specified' : 'Budget: GHS '+esc(job.budget);
+    let html = `<h2>${esc(job.title)}</h2>
+      <p><strong>${esc(jobStatusLabel(job,owner))}</strong> · ${esc(job.city)} · ${budget}</p>
+      <p>${esc(job.description).replace(/\r?\n/g,'<br>')}</p>
+      <button onclick="ready(board)">Back to tasks</button>`;
+    if (owner && open && jobLocation(job).region) {
+      html += ' <button id="taskProfessionals">Find professionals for this task</button>';
+    }
+    if (assignment) {
+      html += `<h3>Booking</h3><p>Agreed price: GHS ${esc(assignment.agreed_price)}</p>
+        <button onclick="chatTask('${id}')">Private messages</button>`;
+      if (owner && job.status === 'assigned') {
+        html += ` <button onclick="finishTask('${id}')">Mark completed</button>`;
+      }
+      if (owner && job.status === 'completed') {
+        const [review] = await req('/rest/v1/reviews?job_id=eq.'+id);
+        html += review ? '<p>Review submitted: '+esc(review.rating)+'/5</p>'
+          : ` <button onclick="reviewTask('${id}','${esc(assignment.worker_id)}')">Leave a review</button>`;
+      }
+    }
+    html += '<h3>Quotes'+(owner ? ' ('+offers.length+')' : '')+'</h3>';
+    if (owner && open && !offers.length) html += '<p>No quotes yet. Check back here to compare and accept a quote.</p>';
+    for (const offer of offers) {
+      html += `<div class="job">GHS ${esc(offer.price)}<p>${esc(offer.message)}</p>`;
+      if (owner && open) html += `<button onclick="acceptQuote('${esc(offer.id)}','${id}')">Accept quotation</button>`;
+      html += '</div>';
+    }
+    if (!owner && open && professional?.verified && !offers.length) {
+      html += `<button onclick="quote('${id}')">Submit quotation</button>`;
+    }
+    show(html);
+    const match = document.getElementById('taskProfessionals');
+    if (match) match.onclick = () => directory(job);
+  } catch (e) {
+    show('<p role="alert">'+esc(e.message)+'</p><button onclick="ready(board)">Back to tasks</button>');
+  }
+}
 function quote(id){form('<h2>Submit quotation</h2><p>Include labour, materials and expected duration. Keep all job communication inside FixAm. Do not include phone numbers, email addresses or external messaging links.</p><label>Total proposed price (GHS)</label><input name="price" type="number" min="1" step=".01" required><label>Proposal</label><textarea name="message" maxlength="2000" required></textarea>',async d=>{if(!d.message.trim())throw Error('Enter a proposal.');checkContact(d.message);if(!Number.isFinite(Number(d.price))||Number(d.price)<=0)throw Error('Enter a valid price.');await req('/rest/v1/offers','POST',{job_id:id,worker_id:session.user.id,price:Number(d.price),message:d.message});await taskDetail(id)})}
 async function acceptQuote(offer,id){if(!confirm('Accept this quotation and assign the task? This does not transfer any money.'))return;try{await req('/rest/v1/rpc/accept_offer','POST',{p_offer:offer});await taskDetail(id)}catch(e){alert(e.message)}}
 async function finishTask(id){if(!confirm('Confirm that you have inspected the work and are satisfied it is complete?'))return;try{await req('/rest/v1/rpc/complete_job','POST',{p_job:id});await taskDetail(id)}catch(e){alert(e.message)}}
